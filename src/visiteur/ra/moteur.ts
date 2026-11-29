@@ -103,8 +103,8 @@ export function chargerMoteur(): Promise<Xr8> {
  * Téléchargement anticipé, pendant les consignes (section 4.1) : moteur de RA (sur smartphone) et
  * fichiers de l'animation, gardés par le cache du navigateur (fichiers /uploads en cache long).
  */
-export function prechargerRA(urls: (string | undefined)[]) {
-  if (appareilMobile()) void chargerMoteur().catch(() => {})
+export function prechargerRA(urls: (string | undefined)[], { moteur = true }: { moteur?: boolean } = {}) {
+  if (moteur && appareilMobile()) void chargerMoteur().catch(() => {})
   for (const url of urls) if (url) void fetch(url).catch(() => {})
 }
 
@@ -118,50 +118,5 @@ export function appareilMobile(): boolean {
   return /Android|iPhone|iPad|iPod/.test(ua) || ipadOs
 }
 
-type EvenementPermission = { requestPermission?: () => Promise<'granted' | 'denied'> }
-
-/**
- * Sur iPhone, les capteurs de mouvement (utilisés par le SLAM) et la boussole exigent une autorisation
- * demandée pendant un geste du visiteur (DeviceOrientationEvent.requestPermission) : à appeler
- * directement dans le clic de « Autoriser et commencer ». Ailleurs, rien n'est demandé.
- */
-export function demanderCapteursMouvement(): Promise<boolean> {
-  const demandes = [window.DeviceMotionEvent, window.DeviceOrientationEvent]
-    .map((e) => (e as unknown as EvenementPermission | undefined)?.requestPermission)
-    .filter((f): f is NonNullable<typeof f> => typeof f === 'function')
-  if (!demandes.length) return Promise.resolve(true)
-  return Promise.all(demandes.map((f) => f().catch(() => 'denied' as const))).then((r) => r.every((x) => x === 'granted'))
-}
-
-/**
- * Suit le cap de la caméra arrière en degrés (0 = nord, 90 = est) sur la boussole du téléphone.
- * iPhone : webkitCompassHeading. Android : orientation absolue (alpha, bêta, gamma) convertie en direction
- * de l'axe de la caméra. Renvoie la fonction qui arrête le suivi.
- */
-export function suivreCap(surCap: (capDeg: number) => void): () => void {
-  const ecouter = (e: DeviceOrientationEvent) => {
-    const ios = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading
-    if (typeof ios === 'number' && !Number.isNaN(ios)) return surCap(ios)
-    if (!e.absolute || e.alpha === null || e.beta === null || e.gamma === null) return
-    surCap(capCamera(e.alpha, e.beta, e.gamma))
-  }
-  window.addEventListener('deviceorientationabsolute', ecouter as EventListener)
-  window.addEventListener('deviceorientation', ecouter)
-  return () => {
-    window.removeEventListener('deviceorientationabsolute', ecouter as EventListener)
-    window.removeEventListener('deviceorientation', ecouter)
-  }
-}
-
-/** Direction (repère est-nord) de l'axe arrière du téléphone, à partir des angles W3C (Z-X'-Y''). */
-export function capCamera(alphaDeg: number, betaDeg: number, gammaDeg: number): number {
-  const rad = Math.PI / 180
-  const [ca, sa] = [Math.cos(alphaDeg * rad), Math.sin(alphaDeg * rad)]
-  const sb = Math.sin(betaDeg * rad)
-  const [cg, sg] = [Math.cos(gammaDeg * rad), Math.sin(gammaDeg * rad)]
-  // Vecteur -Z du téléphone exprimé dans le repère terrestre (x = est, y = nord) ; seule sa
-  // projection horizontale compte pour le cap.
-  const est = -ca * sg - sa * sb * cg
-  const nord = -sa * sg + ca * sb * cg
-  return ((Math.atan2(est, nord) / rad) % 360 + 360) % 360
-}
+// Capteurs de mouvement et boussole : module léger (sans Three.js), réutilisé par le scanner.
+export { capCamera, demanderCapteursMouvement, suivreCap } from './boussole'

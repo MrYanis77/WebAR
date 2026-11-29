@@ -38,3 +38,12 @@ export function marquerConsignesVues(valeur = true) {
 export function heure(iso: string) {
   return iso.slice(11, 16).replace(':', 'h')
 }
+
+/** État de navigation vers la réalité augmentée d'un lieu (`navigate(…, { state })`). */
+export interface EtatNavigationRA {
+  /** Le visiteur s'est déclaré sur place : le GPS le plaçait un peu hors de la zone du spectacle. */
+  surPlace?: boolean
+}
+
+/** Navigation vers la réalité augmentée d'un lieu, visiteur déclaré sur place. */
+export const ETAT_SUR_PLACE: EtatNavigationRA = { surPlace: true }

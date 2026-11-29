@@ -328,8 +328,9 @@ export function Barres({ donnees, unite = '' }: { donnees: { libelle: string; va
   if (donnees.length === 0) return <p className="cellule-vide">Aucune donnée pour le moment.</p>
   return (
     <ul className="barres">
-      {donnees.map((d) => (
-        <li key={d.libelle}>
+      {/* Clé avec la position : deux lieux peuvent porter le même nom court (constaté : « Château Montbéliard »). */}
+      {donnees.map((d, i) => (
+        <li key={`${i}-${d.libelle}`}>
           <span>{d.libelle}</span>
           <div>
             <i style={{ width: `${(d.valeur / max) * 100}%` }} />

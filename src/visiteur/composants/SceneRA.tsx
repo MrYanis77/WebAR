@@ -3,17 +3,32 @@
 // modèle de l'animation et le pose dans l'environnement du visiteur :
 //  - sur l'affiche dès qu'elle est reconnue, puis le SLAM le garde en place
 //    quand le visiteur détourne le téléphone ; viser de nouveau la cible recale l'animation ;
-//  - à une position GPS en 3D (latitude, longitude, hauteur, orientation) : le GPS et la boussole sont
-//    échantillonnés en continu pour relier le repère géographique au repère SLAM (ra/ancrageGps.ts) ;
-//  - devant le visiteur, à la demande.
+//  - spectacle (visiteur dans la zone du lieu) : à ses coordonnées géographiques (poserGps : GPS et
+//    boussole convertis dans le repère SLAM par ra/ancrageGps.ts), puis le SLAM le garde à sa place ;
+//    ou droit devant le visiteur, cadré en entier (poserDansZone : GPS jugé faux, boussole absente) ;
+//  - devant le visiteur, à la demande (affiche non reconnue).
 // Chargé seulement à l'ouverture de la caméra (import dynamique depuis VueRA).
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import * as THREE from 'three'
-import { capVers, type Coordonnees } from '../../commun/geo'
 import type { Animation, CibleImage, PlacementGps } from '../../commun/types'
-import { AncrageGps } from '../ra/ancrageGps'
-import { appliquerPose, chargerGlb, eclairer, ModeleAnime, poseDevant, poseSurCible, REGLAGE_AFFICHE_DEFAUT, type Pose, type ReglageAffiche } from '../ra/contenu3d'
-import { chargerMoteur, suivreCap, type DetailCible, type ModulePipeline, type Xr8 } from '../ra/moteur'
+import { SuiviGps, type MesureGpsRA, type PoseAncree } from '../ra/ancrageGps'
+import { suivreCap } from '../ra/boussole'
+import {
+  appliquerPose,
+  chargerGlb,
+  eclairer,
+  ModeleAnime,
+  poseCadree,
+  poseDevant,
+  poseSurCible,
+  REGLAGE_AFFICHE_DEFAUT,
+  type ChampVue,
+  type Eclairage,
+  type Pose,
+  type ReglageAffiche,
+} from '../ra/contenu3d'
+import { chargerMoteur, type DetailCible, type ModulePipeline, type Xr8 } from '../ra/moteur'
+import { imposerObjectif, objectifPrincipal } from '../ra/objectif'
 
 export type EvenementScene =
   | { type: 'camera' } // image de la caméra reçue : la recherche commence
@@ -29,24 +44,45 @@ export type EvenementScene =
   | { type: 'cadrage'; couverture: number }
   /** Animation posée mais hors du champ de la caméra : de quel côté tourner (ou lever) le téléphone. */
   | { type: 'direction'; cote: CoteDirection | null }
+  /** Session WebXR fermée par le système (bouton retour d'Android) : la vue RA se ferme. */
+  | { type: 'session-terminee' }
+  /** Mesures techniques (panneau de diagnostic, adresse avec ?diag). */
+  | { type: 'diagnostic'; infos: Record<string, string> }
+  /** Placement GPS impossible (boussole absente) : le spectacle a été posé devant le visiteur. */
+  | { type: 'pose-devant' }
 
 export type CoteDirection = 'gauche' | 'droite' | 'haut' | 'bas'
+
+/** Spectacle à faire apparaître devant le visiteur : taille et hauteur du socle réglées dans l'atelier (m). */
+export interface SpectacleZone {
+  tailleM: number
+  hauteurM: number
+}
 
 export interface CommandesScene {
   /** Pose l'animation devant le visiteur (affiche non reconnue). Renvoie false si la scène n'est pas prête. */
   poserDevant(): boolean
   /**
-   * Pose l'animation à une position GPS en 3D. « sans-boussole » : aucune mesure de la boussole, le
-   * téléphone est supposé viser la position ; « pas-pret » : caméra ou position pas encore disponibles.
+   * Spectacle, visiteur dans la zone du lieu : l'animation apparaît droit devant lui, au sol, cadrée en
+   * entier dans le champ de la caméra (sans GPS ni boussole), puis reste à sa place dans le décor. Appelé
+   * de nouveau, elle est replacée devant lui. Modèle encore en chargement : posé dès qu'il est prêt.
+   * Renvoie false si la caméra n'est pas encore prête.
    */
-  poserGps(placement: PlacementGps): 'ok' | 'sans-boussole' | 'pas-pret'
+  poserDansZone(spectacle: SpectacleZone): boolean
+  /**
+   * Spectacle posé à ses coordonnées géographiques (atelier spectacle) : la position GPS et le nord de la
+   * boussole sont convertis dans le repère du suivi, le modèle y reste ensuite fixe (il ne suit pas la
+   * caméra ; on peut tourner autour). Sans boussole après quelques secondes : posé devant le visiteur.
+   * Renvoie false si la caméra n'est pas encore prête.
+   */
+  poserGps(placement: PlacementGps): boolean
   /** Photo de la caméra et de la scène 3D (data URL JPEG), assemblée dans le téléphone. */
   photo(): Promise<string | null>
 }
 
 interface Props {
   animation: Animation
-  /** Cible d'image de l'affiche à reconnaître (aucune pour un monument : placement GPS). */
+  /** Cible d'image de l'affiche à reconnaître (aucune pour un spectacle : il apparaît dans la zone du lieu). */
   cibles: CibleImage[]
   /** Façade : l'animation est posée au-dessus du détail reconnu, en plus grand. */
   mode: 'affiche' | 'monument'
@@ -62,35 +98,38 @@ interface Props {
    * pas les proportions de la caméra). Agrandit ensemble l'image de la caméra et la scène 3D.
    */
   zoom: number
-  /** Position GPS du visiteur et sa précision (mètres), pour le placement GPS en 3D. */
-  gps: { coords: Coordonnees; precisionM: number } | null
+  /** Dernière mesure brute du GPS (contexte/position.tsx), pour l'ancrage géographique du spectacle. */
+  gps?: MesureGpsRA | null
   commandes: Ref<CommandesScene>
   onEvenement: (e: EvenementScene) => void
 }
 
+/** Informations internes du moteur 8th Wall (modèle de téléphone reconnu, focale supposée) : diagnostic. */
+const moteurInterne = () => (window as unknown as { _c8?: { deviceModel?: string; focalLength?: number } })._c8
+
 /** Exposition moyenne de l'image (−1 à 1) en dessous de laquelle l'éclairage est jugé trop faible. */
 const SEUIL_SOMBRE = -0.55
 
-/** Intervalle entre deux échantillons GPS + boussole + pose SLAM, et entre deux recalculs de la pose GPS. */
-const INTERVALLE_ECHANTILLON_MS = 500
-/** Une mesure de la boussole plus ancienne est ignorée. */
-const AGE_CAP_MAX_MS = 1000
+/** Intervalle entre deux vérifications de la direction de l'animation et deux mesures de diagnostic. */
+const INTERVALLE_VERIFICATION_MS = 500
 
-export default function SceneRA({ animation, cibles, mode, reglage = animation.reglageAffiche ?? REGLAGE_AFFICHE_DEFAUT, hauteurCibleM, recherche, cycle, zoom, gps, commandes, onEvenement }: Props) {
+/** Hauteur du sol dans le repère SLAM : la caméra y démarre à 1,6 m (voir onStart). */
+const SOL_SLAM_Y = 0
+
+export default function SceneRA({ animation, cibles, mode, reglage = animation.reglageAffiche ?? REGLAGE_AFFICHE_DEFAUT, hauteurCibleM, recherche, cycle, zoom, gps = null, commandes, onEvenement }: Props) {
+  const gpsRef = useRef(gps)
+  gpsRef.current = gps
   const hauteurCibleRef = useRef(hauteurCibleM)
   hauteurCibleRef.current = hauteurCibleM
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
   const cadre = useRef<HTMLDivElement>(null)
-  const gpsRef = useRef(gps)
-  gpsRef.current = gps
   const conteneur = useRef<HTMLDivElement>(null)
   const canevas = useRef<HTMLCanvasElement>(null)
   const signaler = useRef(onEvenement)
   signaler.current = onEvenement
-  const reglageCible = reglage
-  const reglageRef = useRef(reglageCible)
-  reglageRef.current = reglageCible
+  const reglageRef = useRef(reglage)
+  reglageRef.current = reglage
 
   // État partagé entre le pipeline du moteur (hors React) et les commandes.
   const etat = useRef<{
@@ -101,18 +140,35 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     pose: Pose | null
     /** Pose en attente quand le modèle n'est pas encore chargé. */
     attente: Pose | null
+    /** Spectacle demandé pendant le chargement du modèle : cadré devant le visiteur dès qu'il est prêt. */
+    spectacleEnAttente: SpectacleZone | null
     recherche: boolean
-    /** Correspondance GPS ↔ SLAM, alimentée en continu pendant toute la séance. */
-    ancrage: AncrageGps
-    /** Placement GPS en cours : la pose est recalculée à chaque nouvel échantillon (le modèle se stabilise). */
-    placementGps: PlacementGps | null
-    /** Dernière mesure de la boussole. */
-    cap: { valeur: number; instant: number } | null
-  }>({ xr8: null, camera: null, modele: null, pose: null, attente: null, recherche, ancrage: new AncrageGps(), placementGps: null, cap: null })
+    /** Éclairage (soleil et ombre portée sur le sol). */
+    eclairage: Eclairage | null
+    /** Hauteur du sol réel sous le modèle (repère SLAM) : son ombre y est dessinée. */
+    solY: number | null
+    /** Ancrage géographique (GPS + boussole → repère SLAM), alimenté pendant toute la séance. */
+    suivi: SuiviGps
+  }>({
+    xr8: null,
+    camera: null,
+    modele: null,
+    pose: null,
+    attente: null,
+    spectacleEnAttente: null,
+    recherche,
+    eclairage: null,
+    solY: null,
+    suivi: new SuiviGps(),
+  })
 
-  /** Pose (ou recale) le modèle ; `suivre` = recalage doux sur une cible déjà posée. */
-  function poser(pose: Pose, suivre = false) {
+  /**
+   * Pose (ou recale) le modèle ; `suivre` = recalage doux sur une cible déjà posée. `solY` : hauteur du
+   * sol réel (modèle posé en hauteur) ; par défaut, le socle du modèle.
+   */
+  function poser(pose: Pose, suivre = false, solY = pose.position.y) {
     const e = etat.current
+    e.solY = solY
     if (!e.modele) {
       e.attente = pose
       return
@@ -125,29 +181,61 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     }
   }
 
-  /** Pose l'animation à une position GPS en 3D (voir CommandesScene.poserGps). */
-  function placerGps(placement: PlacementGps): 'ok' | 'sans-boussole' | 'pas-pret' {
+  /**
+   * Champ de la caméra réellement visible à l'écran : celui du moteur (focale du téléphone), réduit par le
+   * zoom du visiteur, qui recadre l'image.
+   */
+  function champVisible(camera: THREE.PerspectiveCamera): ChampVue {
+    const deg = Math.PI / 180
+    const boite = conteneur.current
+    const cadreEl = cadre.current
+    const z = Math.max(1, zoomRef.current)
+    const partL = boite && cadreEl?.offsetWidth ? Math.min(1, boite.clientWidth / (cadreEl.offsetWidth * z)) : 1
+    const partH = boite && cadreEl?.offsetHeight ? Math.min(1, boite.clientHeight / (cadreEl.offsetHeight * z)) : 1
+    const tanV = Math.tan((camera.fov * deg) / 2)
+    return { demiV: Math.atan(tanV * partH) / deg, demiH: Math.atan(tanV * Math.max(camera.aspect, 0.3) * partL) / deg }
+  }
+
+  /** Spectacle cadré devant le visiteur (voir CommandesScene.poserDansZone). */
+  function poserDansZone(spectacle: SpectacleZone): boolean {
     const e = etat.current
-    const position = gpsRef.current
-    if (!e.camera || !position) return 'pas-pret'
-    let resultat: 'ok' | 'sans-boussole' = 'ok'
-    if (!e.ancrage.nombre) {
-      // Pas de boussole : on suppose que le visiteur vise la position (cap de la caméra = cap de la cible).
-      resultat = 'sans-boussole'
-      e.ancrage.ajouter({
-        position: position.coords,
-        precisionM: Math.min(position.precisionM, 30),
-        capDeg: capVers(position.coords, placement),
-        camera: e.camera.getWorldPosition(new THREE.Vector3()),
-        regard: e.camera.getWorldDirection(new THREE.Vector3()).setY(0),
-      })
-    }
-    const pose = e.ancrage.pose(placement, e.camera.getWorldPosition(new THREE.Vector3()))
-    if (!pose) return 'pas-pret'
+    const camera = e.camera
+    if (!camera) return false
     e.recherche = false
-    e.placementGps = placement
-    poser(pose)
-    return resultat
+    e.suivi.abandonner()
+    if (!e.modele) {
+      // Modèle en chargement : il sera cadré devant le visiteur, là où il regardera à ce moment-là.
+      e.spectacleEnAttente = spectacle
+      e.attente = null
+      return true
+    }
+    e.spectacleEnAttente = null
+    const pose = poseCadree(
+      { position: camera.getWorldPosition(new THREE.Vector3()), regard: camera.getWorldDirection(new THREE.Vector3()) },
+      champVisible(camera),
+      e.modele.boiteUnite(),
+      { ...spectacle, solY: SOL_SLAM_Y },
+    )
+    poser(pose, false, pose.solY)
+    return true
+  }
+
+  /** Spectacle posé à ses coordonnées géographiques (voir CommandesScene.poserGps). */
+  function poserGps(placement: PlacementGps): boolean {
+    const e = etat.current
+    const camera = e.camera
+    if (!camera) return false
+    e.recherche = false
+    e.spectacleEnAttente = null
+    e.attente = null
+    // Le modèle apparaît à la première estimation (GPS + nord), calculée à l'image suivante.
+    e.suivi.placer(placement, performance.now(), camera.getWorldDirection(new THREE.Vector3()))
+    return true
+  }
+
+  /** Pose donnée par l'ancrage GPS : la première est appliquée d'un coup, les recalages en douceur. */
+  function poserAncre(pose: PoseAncree) {
+    poser(pose, true, pose.solY)
   }
 
   useImperativeHandle(commandes, () => ({
@@ -155,10 +243,13 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       const { camera } = etat.current
       if (!camera) return false
       etat.current.recherche = false
+      etat.current.spectacleEnAttente = null
+      etat.current.suivi.abandonner()
       poser(poseDevant(camera, mode === 'monument' ? 2 : 1))
       return true
     },
-    poserGps: placerGps,
+    poserDansZone,
+    poserGps,
     async photo() {
       const xr8 = etat.current.xr8
       if (!xr8) return null
@@ -178,7 +269,8 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       e.modele?.masquer()
       e.pose = null
       e.attente = null
-      e.placementGps = null
+      e.spectacleEnAttente = null
+      e.suivi.abandonner()
     }
   }, [recherche, cycle])
 
@@ -187,9 +279,6 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     const e = etat.current
     if (cycle > 0 && !e.recherche && e.pose) e.modele?.lancer()
   }, [cycle])
-
-  // Boussole suivie pendant toute la séance (placement GPS) ; autorisation demandée pendant les consignes.
-  useEffect(() => suivreCap((valeur) => (etat.current.cap = { valeur, instant: performance.now() })), [])
 
   // Cycle de vie du moteur : chargé une fois, démarré à l'ouverture de la vue, arrêté en la quittant.
   const cleCibles = cibles.map((c) => c.name).join(',')
@@ -205,18 +294,23 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     let demarre = false
     let liberer: (() => void) | null = null
     const e = etat.current
+    // Nouveau moteur, nouveau repère SLAM : l'ancrage géographique repart de zéro. La boussole est suivie
+    // dès l'ouverture (spectacle) : le nord est connu avant même que le visiteur entre dans la zone.
+    e.suivi = new SuiviGps()
+    const arreterBoussole = mode === 'monument' ? suivreCap((valeur, d) => e.suivi.cap(valeur, d.precisionDeg, d.instant)) : () => {}
+    const positionCamera = new THREE.Vector3()
+    const regardCamera = new THREE.Vector3()
 
-    // Le moteur remplit le canevas avec l'image de la caméra, en la recadrant si leurs proportions
-    // diffèrent. Le canevas prend donc les proportions de la caméra et tient entièrement dans l'écran :
-    // tout le champ est visible (zoom 1). Le zoom agrandit ensuite le cadre (caméra et 3D ensemble).
+    // Le moteur remplit le canevas avec l'image de la caméra en la RECADRANT si leurs proportions
+    // diffèrent (videoWidth / videoHeight de l'élément vidéo contre largeur / hauteur du canevas) : c'était
+    // le « zoom » de la caméra, alors que la photo du moteur, elle, montre tout le flux. Le canevas prend
+    // donc exactement les proportions du flux (telles que le moteur les lit, sans les retourner) et tient
+    // entièrement dans l'écran : tout le champ est visible. Le zoom du visiteur agrandit ensuite le cadre.
     let proportionCamera = 0 // largeur / hauteur de l'image de la caméra, une fois connue
     let derniereCouverture = 0
     const surTailleVideo = (largeur: number, hauteur: number) => {
       if (!largeur || !hauteur) return
-      let p = largeur / hauteur
-      // L'image suit l'orientation de l'écran (portrait sur un téléphone tenu droit).
-      const portrait = boite.clientHeight > boite.clientWidth
-      if (portrait !== p < 1) p = 1 / p
+      const p = largeur / hauteur
       if (Math.abs(p - proportionCamera) < 1e-3) return
       proportionCamera = p
       redimensionner()
@@ -249,38 +343,47 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       if (!e.recherche && !e.modele?.visible && !e.attente) return
       const premiere = e.recherche
       e.recherche = false
-      e.placementGps = null
       poser(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current), !premiere)
       if (nouvelle || premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
     }
 
     let dernierSuivi: boolean | null = null
-    let dernierEchantillon = 0
+    let derniereVerification = 0
     let derniereDirection: CoteDirection | null = null
     let dernierSombre = false
     let horloge = performance.now()
+    let videoMoteur: HTMLVideoElement | null = null
 
-    /** Échantillon GPS + boussole + pose SLAM, puis nouvelle pose si un placement GPS est en cours. */
-    const echantillonner = (camera: THREE.PerspectiveCamera, suiviNormal: boolean, maintenant: number) => {
-      const position = gpsRef.current
-      const cap = e.cap
-      if (suiviNormal && position && cap && maintenant - cap.instant < AGE_CAP_MAX_MS)
-        e.ancrage.ajouter({
-          position: position.coords,
-          precisionM: position.precisionM,
-          capDeg: cap.valeur,
-          camera: camera.getWorldPosition(new THREE.Vector3()),
-          regard: camera.getWorldDirection(new THREE.Vector3()),
-        })
-      if (e.placementGps && e.modele?.visible) {
-        const pose = e.ancrage.pose(e.placementGps, camera.getWorldPosition(new THREE.Vector3()))
-        if (pose) e.pose = pose // rejointe en douceur à chaque image
-      }
+    /** Mesures pour le panneau de diagnostic : flux de la caméra, champ de vue, suivi, place du modèle. */
+    const diagnostiquer = (camera: THREE.PerspectiveCamera, suiviNormal: boolean, raison?: string) => {
+      const piste = videoMoteur?.srcObject instanceof MediaStream ? videoMoteur.srcObject.getVideoTracks()[0] : undefined
+      const reglages = (piste?.getSettings?.() ?? {}) as MediaTrackSettings & { zoom?: number }
+      const capacites = (piste?.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { zoom?: { min: number; max: number } }
+      const position = camera.getWorldPosition(new THREE.Vector3())
+      const champ = champVisible(camera)
+      signaler.current({
+        type: 'diagnostic',
+        infos: {
+          flux: videoMoteur ? `${videoMoteur.videoWidth}×${videoMoteur.videoHeight}` : '?',
+          objectif: piste?.label || '?',
+          // Téléphone reconnu par le moteur et focale qu'il suppose pour dessiner la 3D sur l'image.
+          appareil: `${moteurInterne()?.deviceModel || '?'} · focale ${moteurInterne()?.focalLength?.toFixed(2) ?? '?'}`,
+          zoom: reglages.zoom !== undefined ? `${reglages.zoom} (min ${capacites.zoom?.min ?? '?'})` : 'n/a',
+          champ: `${(champ.demiV * 2).toFixed(0)}° × ${(champ.demiH * 2).toFixed(0)}° (vertical × horizontal)`,
+          cadre: cadre.current ? `${cadre.current.offsetWidth}×${cadre.current.offsetHeight}` : '?',
+          suivi: suiviNormal ? 'normal' : `limité (${raison ?? '?'})`,
+          camera: `${position.x.toFixed(1)}, ${position.y.toFixed(1)}, ${position.z.toFixed(1)}`,
+          modele: e.modele?.visible ? `à ${e.modele.racine.position.distanceTo(position).toFixed(1)} m, taille ${e.modele.racine.scale.x.toFixed(1)} m` : e.modele ? 'masqué' : 'en chargement',
+          // Coordonnées locales Three.js du modèle (repère SLAM ; unités « responsive » : ≈ m si le téléphone est à 1,6 m du sol).
+          'modèle (x, y, z)': e.modele?.visible ? `${e.modele.racine.position.x.toFixed(2)}, ${e.modele.racine.position.y.toFixed(2)}, ${e.modele.racine.position.z.toFixed(2)}` : '—',
+          ...(mode === 'monument' ? e.suivi.diagnostic() : {}),
+        },
+      })
     }
 
     /**
      * Animation hors du champ : indique de quel côté tourner le téléphone, ou s'il faut le lever ou le
-     * baisser (modèle posé en hauteur, au-dessus d'un bâtiment). Le champ visible tient compte du zoom.
+     * baisser. Le champ visible tient compte du zoom.
      */
     const signalerDirection = (camera: THREE.PerspectiveCamera) => {
       let cote: CoteDirection | null = null
@@ -291,14 +394,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
         const deg = Math.PI / 180
         const angle = Math.atan2(local.x, -local.z) / deg
         const elevation = Math.atan2(local.y, Math.hypot(local.x, local.z)) / deg
-        // Part de l'image de la caméra réellement visible à l'écran (le zoom recadre).
-        const cadreEl = cadre.current
-        const z = Math.max(1, zoomRef.current)
-        const partL = cadreEl?.offsetWidth ? Math.min(1, boite.clientWidth / (cadreEl.offsetWidth * z)) : 1
-        const partH = cadreEl?.offsetHeight ? Math.min(1, boite.clientHeight / (cadreEl.offsetHeight * z)) : 1
-        const tanV = Math.tan((camera.fov * deg) / 2)
-        const demiH = Math.atan(tanV * Math.max(camera.aspect, 0.3) * partL) / deg
-        const demiV = Math.atan(tanV * partH) / deg
+        const { demiH, demiV } = champVisible(camera)
         if (Math.abs(angle) > demiH) cote = angle > 0 ? 'droite' : 'gauche'
         else if (Math.abs(elevation) > demiV) cote = elevation > 0 ? 'haut' : 'bas'
       }
@@ -314,28 +410,34 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
         const xr8 = e.xr8!
         const { scene, camera, renderer } = xr8.Threejs.xrScene()
         renderer.outputColorSpace = THREE.SRGBColorSpace
-        renderer.shadowMap.enabled = false
-        // Origine du repère SLAM : caméra à 1,6 m du sol, unités proches du mètre.
+        // Origine du repère SLAM : caméra à 1,6 m du sol (sol à y = 0), unités proches du mètre.
         camera.position.set(0, 1.6, 0)
         xr8.XrController.updateCameraProjectionMatrix({ origin: camera.position, facing: camera.quaternion })
         e.camera = camera
-        const eclairage = eclairer(scene, renderer)
+        // Ombre portée sur le sol réel : le modèle paraît posé dans le décor, pas collé sur l'image.
+        const eclairage = eclairer(scene, renderer, { ombres: true })
+        e.eclairage = eclairage
         chargerGlb(animation.modeleUrl!, renderer)
           .then((gltf) => {
             if (annule) return
             const modele = new ModeleAnime(gltf, animation)
+            modele.racine.traverse((o) => {
+              if ((o as THREE.Mesh).isMesh) o.castShadow = true
+            })
             eclairage.regler(modele.luminosite)
             scene.add(modele.racine)
             e.modele = modele
-            if (e.attente) {
+            if (e.spectacleEnAttente) poserDansZone(e.spectacleEnAttente)
+            else if (e.attente) {
               const pose = e.attente
               e.attente = null
-              poser(pose)
+              poser(pose, false, e.solY ?? pose.position.y)
             }
           })
           .catch(() => !annule && signaler.current({ type: 'modele-indisponible' }))
         liberer = () => {
           eclairage.liberer()
+          e.eclairage = null
           e.modele?.liberer()
           e.modele = null
           e.camera = null
@@ -343,17 +445,34 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       },
       onUpdate: ({ processCpuResult }) => {
         const maintenant = performance.now()
+        // Taille réelle du flux, relue à chaque image : le moteur ne signale pas la première taille
+        // (seulement ses changements), et le flux n'a souvent pas encore ses dimensions à « hasVideo ».
+        if (videoMoteur) surTailleVideo(videoMoteur.videoWidth, videoMoteur.videoHeight)
         const dt = Math.min(0.1, (maintenant - horloge) / 1000)
         horloge = maintenant
+        // Ancrage géographique : mesures du GPS et de la boussole associées à la pose de la caméra, puis
+        // pose du spectacle à ses coordonnées (première pose, recalage net seulement).
+        if (mode === 'monument' && e.camera) {
+          const ancree = e.suivi.image(maintenant, e.camera.getWorldPosition(positionCamera), e.camera.getWorldDirection(regardCamera), gpsRef.current)
+          const enAttente = e.suivi.placementCourant
+          if (ancree) poserAncre(ancree)
+          else if (enAttente && e.suivi.repli(maintenant)) {
+            // Boussole absente, ou GPS trop imprécis : le spectacle est posé devant le visiteur.
+            poserDansZone({ tailleM: enAttente.tailleM, hauteurM: enAttente.hauteurM })
+            signaler.current({ type: 'pose-devant' })
+          }
+        }
         if (e.modele && e.pose) appliquerPose(e.modele.racine, e.pose, 1 - Math.exp(-dt * 8))
         e.modele?.mettreAJour(dt)
+        if (e.modele?.visible && e.eclairage) e.eclairage.suivre(e.modele.racine.position, e.modele.racine.scale.x, e.solY ?? e.modele.racine.position.y)
+        else e.eclairage?.masquerOmbre()
         const realite = processCpuResult.reality
         if (!realite) return
         const normal = realite.trackingStatus !== 'LIMITED'
-        if (e.camera && maintenant - dernierEchantillon > INTERVALLE_ECHANTILLON_MS) {
-          dernierEchantillon = maintenant
-          echantillonner(e.camera, normal, maintenant)
+        if (e.camera && maintenant - derniereVerification > INTERVALLE_VERIFICATION_MS) {
+          derniereVerification = maintenant
           signalerDirection(e.camera)
+          diagnostiquer(e.camera, normal, realite.trackingReason)
         }
         if (normal !== dernierSuivi) {
           dernierSuivi = normal
@@ -371,7 +490,12 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       onVideoSizeChange: ({ videoWidth, videoHeight }) => surTailleVideo(videoWidth, videoHeight),
       onCameraStatusChange: ({ status, reason, video }) => {
         if (status === 'hasVideo') {
-          if (video) surTailleVideo(video.videoWidth, video.videoHeight)
+          // Le zoom matériel du flux n'est jamais modifié : le moteur calcule la perspective et le suivi SLAM
+          // avec l'objectif tel qu'il est ouvert ; un autre zoom décalerait le modèle de sa place réelle.
+          if (video) {
+            videoMoteur = video
+            surTailleVideo(video.videoWidth, video.videoHeight)
+          }
           signaler.current({ type: 'camera' })
         }
         if (status === 'failed') signaler.current(reason === 'DENY_CAMERA' ? { type: 'camera-refusee' } : { type: 'erreur', message: reason ?? 'camera' })
@@ -390,8 +514,10 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       ],
     }
 
-    chargerMoteur()
-      .then((xr8) => {
+    // Objectif principal (« 1× ») choisi avant le démarrage : le moteur ouvre lui-même la caméra.
+    let retablirObjectif: (() => void) | null = null
+    Promise.all([chargerMoteur(), objectifPrincipal()])
+      .then(([xr8, objectif]) => {
         if (annule) return
         if (!xr8.XrDevice.isDeviceBrowserCompatible({ allowedDevices: xr8.XrConfig.device().MOBILE_AND_HEADSETS })) {
           signaler.current({ type: 'incompatible' })
@@ -399,6 +525,8 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
         }
         e.xr8 = xr8
         // Reconnaissance des cibles + SLAM (le suivi de l'environnement garde l'animation en place).
+        // Échelle « responsive » : le suivi démarre aussitôt (l'échelle « absolute » exige un calibrage et
+        // laissait le suivi « limité »). La caméra étant posée à 1,6 m du sol, les unités restent proches du mètre.
         xr8.XrController.configure({ imageTargetData: cibles, disableWorldTracking: false, enableLighting: true, scale: 'responsive' })
         xr8.CanvasScreenshot.configure({ maxDimension: 1620, jpgCompression: 88 })
         xr8.addCameraPipelineModules([
@@ -408,6 +536,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
           xr8.CanvasScreenshot.pipelineModule(), // photo
           moduleScene,
         ])
+        retablirObjectif = imposerObjectif(objectif)
         xr8.run({ canvas, allowedDevices: xr8.XrConfig.device().MOBILE_AND_HEADSETS })
         demarre = true
       })
@@ -415,17 +544,19 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
 
     return () => {
       annule = true
+      arreterBoussole()
+      e.suivi.abandonner()
       observateur.disconnect()
       if (demarre && e.xr8) {
         e.xr8.stop()
         e.xr8.clearCameraPipelineModules()
       }
+      retablirObjectif?.()
       liberer?.()
       e.xr8 = null
       e.pose = null
       e.attente = null
-      e.placementGps = null
-      e.ancrage.vider()
+      e.spectacleEnAttente = null
     }
     // Le moteur n'est redémarré que si le modèle ou les cibles changent.
     // eslint-disable-next-line react-hooks/exhaustive-deps

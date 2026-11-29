@@ -1,24 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { distanceM, formaterDistance } from '../../commun/geo'
+import { capVers, dansZone as estDansZone, distanceM, formaterDistance } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
-import { positionAffiche, useAffichesDiffusees, useDonneesPubliques } from '../donneesPubliques'
+import { Logo } from '../../commun/Logo'
+import type { Lieu } from '../../commun/types'
+import { useDonneesPubliques } from '../donneesPubliques'
 import { Consignes } from '../composants/Consignes'
 import { CoucheModale, EnteteFeuille } from '../composants/Couche'
 import { BoutonLangue } from '../composants/Feuilles'
 import { NavBas } from '../composants/NavBas'
 import { usePosition } from '../contexte/position'
+import { useCap } from '../hooks/cap'
 import { useCamera } from '../hooks/capteurs'
-import { codeAfficheDepuisQr, creerLecteurQr, type LecteurQr } from '../services/lectureQr'
+import { demanderCapteursMouvement } from '../ra/boussole'
 import { animationsDuLieu, lieuxVisibles, marquerConsignesVues } from '../utils'
 
-/** Intervalle entre deux lectures de l'image (ms) : réactif sans faire chauffer le téléphone. */
-const INTERVALLE_LECTURE_MS = 250
-/** Affiche ou monument signalé en bas de l'écran s'il est à moins de cette distance. */
+/** Spectacles signalés dans l'image s'ils sont à moins de cette distance (ou dans leur rayon). */
 const DISTANCE_INDICE_M = 1500
-/** Délai entre « QR code reconnu » et l'ouverture de l'animation : le temps de lire la confirmation. */
-const DELAI_OUVERTURE_MS = 700
+/** Spectacles montrés en même temps, au plus : la caméra doit rester visible. */
+const NB_MAX = 4
+/** Champ horizontal approximatif de la caméra arrière, téléphone tenu droit (image recadrée plein écran). */
+const CHAMP_DEG = 50
+/** Zoom maximal de l'image (pincement à deux doigts). */
+const ZOOM_MAX = 4
+
+/** Écart signé (−180° à 180°) entre deux caps. */
+const ecartCap = (de: number, vers: number) => ((vers - de + 540) % 360) - 180
 
 /** Retour à la page précédente, ou à la carte si le scanner a été ouvert directement (lien, favori). */
 function useRetour() {
@@ -28,9 +36,12 @@ function useRetour() {
 }
 
 /**
- * Onglet « Scanner » : la caméra s'ouvre aussitôt, en plein écran, et lit le QR code des affiches. Les
- * indications restent discrètes, en bas de l'écran : une affiche ou un monument à proximité. Sans caméra
- * (refus, appareil sans caméra), la page propose les affiches et les monuments à ouvrir directement.
+ * Onglet « Scanner » : la caméra s'ouvre aussitôt, en plein écran, et repère les spectacles autour du
+ * visiteur. Les affiches ne se scannent plus ici : on les scanne dehors, avec l'appareil photo du
+ * téléphone (leur QR code ouvre directement l'animation). Les indications sont discrètes et posées dans
+ * l'image, comme en réalité augmentée : une étiquette flotte dans la direction de chaque spectacle proche
+ * (boussole), une flèche au bord de l'écran montre ceux qui sont hors du champ. Sans caméra, la page
+ * propose les spectacles à ouvrir directement.
  */
 export default function PageScanner() {
   const [params] = useSearchParams()
@@ -43,6 +54,8 @@ export default function PageScanner() {
       <Consignes
         onRetour={retour}
         onTerminer={() => {
+          // Dans le clic : la boussole de l'iPhone est autorisée pendant le geste du visiteur.
+          void demanderCapteursMouvement()
           marquerConsignesVues()
           setConsignes(false)
         }}
@@ -53,90 +66,37 @@ export default function PageScanner() {
 
 function ScannerCamera({ onReessayer }: { onReessayer: () => void }) {
   const { t } = useLangue()
-  const navigate = useNavigate()
   const retour = useRetour()
   const { etat: etatCam, flux } = useCamera(true)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
-  const [lecteur, setLecteur] = useState<LecteurQr | null | undefined>(undefined)
-  const [reconnu, setReconnu] = useState(false)
-  const [etranger, setEtranger] = useState(false)
-  const [lampe, setLampe] = useState<boolean | null>(null)
-  const minuteurEtranger = useRef<number | null>(null)
-
-  useEffect(() => {
-    let actif = true
-    void creerLecteurQr().then((l) => actif && setLecteur(l))
-    return () => {
-      actif = false
-    }
-  }, [])
+  // La caméra remplit tout l'écran, sans zoom supplémentaire ; le visiteur zoome en pinçant l'écran.
+  const [zoom, setZoom] = useState(1)
+  const pincement = useRef<{ distance: number; zoom: number } | null>(null)
+  const ecart = (l: React.TouchList) => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY)
 
   useEffect(() => {
     if (!video || !flux) return
     video.srcObject = flux
     void video.play().catch(() => {})
-    // Lampe du téléphone, si la caméra en a une (utile le soir devant une affiche).
-    const capacites = flux.getVideoTracks()[0]?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined
-    setLampe(capacites?.torch ? false : null)
   }, [video, flux])
-
-  const ouvrir = useCallback(
-    (code: string) => {
-      setReconnu(true)
-      navigator.vibrate?.(60)
-      window.setTimeout(() => navigate(`/a/${encodeURIComponent(code)}`), DELAI_OUVERTURE_MS)
-    },
-    [navigate],
-  )
-
-  // Lecture de l'image toutes les 250 ms jusqu'à un QR code d'affiche.
-  useEffect(() => {
-    if (!video || !lecteur || etatCam !== 'active' || reconnu) return
-    let arrete = false
-    let minuteur = 0
-    const lire = async () => {
-      if (arrete) return
-      if (video.readyState >= 2) {
-        try {
-          for (const c of await lecteur.detect(video)) {
-            const code = codeAfficheDepuisQr(c.rawValue)
-            if (code) return ouvrir(code)
-            // QR code d'un autre site : signalé, jamais ouvert.
-            setEtranger(true)
-            if (minuteurEtranger.current) window.clearTimeout(minuteurEtranger.current)
-            minuteurEtranger.current = window.setTimeout(() => setEtranger(false), 2500)
-          }
-        } catch {
-          /* image illisible : on réessaie au tour suivant */
-        }
-      }
-      minuteur = window.setTimeout(() => void lire(), INTERVALLE_LECTURE_MS)
-    }
-    void lire()
-    return () => {
-      arrete = true
-      window.clearTimeout(minuteur)
-    }
-  }, [video, lecteur, etatCam, reconnu, ouvrir])
-
-  useEffect(() => () => {
-    if (minuteurEtranger.current) window.clearTimeout(minuteurEtranger.current)
-  }, [])
-
-  function basculerLampe() {
-    const piste = flux?.getVideoTracks()[0]
-    if (!piste || lampe === null) return
-    void piste
-      .applyConstraints({ advanced: [{ torch: !lampe } as MediaTrackConstraintSet] })
-      .then(() => setLampe(!lampe))
-      .catch(() => setLampe(null))
-  }
 
   if (etatCam === 'refusee' || etatCam === 'absente') return <ScannerSansCamera refus={etatCam === 'refusee'} onReessayer={onReessayer} />
 
   return (
-    <div className="page ecran-scanner">
-      <video ref={setVideo} className="video-scan" playsInline muted autoPlay aria-hidden="true" />
+    <div
+      className="page ecran-scanner"
+      onTouchStart={(e) => {
+        if (e.touches.length === 2) pincement.current = { distance: ecart(e.touches), zoom }
+      }}
+      onTouchMove={(e) => {
+        const p = pincement.current
+        if (p && e.touches.length === 2) setZoom(Math.min(ZOOM_MAX, Math.max(1, (p.zoom * ecart(e.touches)) / Math.max(1, p.distance))))
+      }}
+      onTouchEnd={() => {
+        pincement.current = null
+      }}
+    >
+      <video ref={setVideo} className="video-scan" playsInline muted autoPlay aria-hidden="true" style={zoom > 1 ? { transform: `scale(${zoom})` } : undefined} />
       <div className="voile-scan" aria-hidden="true" />
 
       <div className="barre-scan">
@@ -144,121 +104,204 @@ function ScannerCamera({ onReessayer }: { onReessayer: () => void }) {
           <Icone nom="fermer" taille={20} />
         </button>
         <span className="titre-scan">{t('nav.scanner')}</span>
-        {lampe !== null ? (
-          <button type="button" className={`bouton-scan ${lampe ? 'actif' : ''}`} onClick={basculerLampe} aria-pressed={lampe} aria-label={t('scanner.lampe')}>
-            <Icone nom="lampe" taille={20} />
-          </button>
-        ) : (
-          <span className="bouton-scan vide" aria-hidden="true" />
-        )}
+        <span className="bouton-scan vide" aria-hidden="true" />
       </div>
 
-      <div className={`viseur-scan ${reconnu ? 'reconnu' : ''}`} aria-hidden="true">
+      {/* Petit réticule au centre : repère discret, comme dans la vue de réalité augmentée. */}
+      <div className="reticule-scan" aria-hidden="true">
         <i />
         <i />
         <i />
         <i />
-        {!reconnu && etatCam === 'active' && lecteur && <span className="balayage-scan" />}
-        {reconnu && (
-          <span className="coche-scan">
-            <Icone nom="check" taille={44} epaisseur={2.6} />
-          </span>
-        )}
       </div>
 
-      <p className="consigne-scan" role="status" aria-live="polite">
-        {reconnu ? (
-          <>
-            <strong>{t('scanner.reconnu')}</strong>
-            <small>{t('scanner.ouverture')}</small>
-          </>
-        ) : etatCam !== 'active' ? (
-          <>
-            <span className="spinner" /> {t('scanner.demarrage')}
-          </>
-        ) : etranger ? (
-          <strong className="alerte">{t('scanner.etranger')}</strong>
-        ) : lecteur === null ? (
-          <>
-            <strong>{t('scanner.sansLecteur')}</strong>
-            <small>{t('scanner.sansLecteurNote')}</small>
-          </>
-        ) : (
-          <>
-            <strong>{t('scanner.viser')}</strong>
-            <small>{t('scanner.viserNote')}</small>
-          </>
-        )}
-      </p>
-
-      {!reconnu && <IndicesScan />}
+      {etatCam === 'active' ? (
+        <SpectaclesAutour />
+      ) : (
+        <p className="puce-scan centre" role="status">
+          <span className="spinner" /> {t('scanner.demarrage')}
+        </p>
+      )}
     </div>
   )
+}
+
+interface Repere {
+  l: Lieu
+  d: number
+  cap: number
+  surPlace: boolean
 }
 
 /**
- * Indications discrètes en bas de l'écran : l'affiche la plus proche, et le monument tout près (ou dans
- * son rayon, avec un accès direct à son animation). Jamais plus de deux, pour laisser voir la caméra.
+ * Spectacles en cours autour du visiteur, posés dans l'image : avec la boussole, une étiquette flotte dans
+ * leur direction (les plus proches plus bas, comme au sol) ; sans boussole, de petites puces en bas de
+ * l'écran. Dans le rayon d'un spectacle, son étiquette passe en cyan et le lance d'un geste.
  */
-function IndicesScan() {
+function SpectaclesAutour() {
   const { t } = useLangue()
   const navigate = useNavigate()
   const etat = useDonneesPubliques()
-  const { affiches } = useAffichesDiffusees()
-  const { coords } = usePosition()
+  const position = usePosition()
+  const cap = useCap(true)
+  const [boussoleDemandee, setBoussoleDemandee] = useState(false)
+  // iPhone : la boussole s'autorise d'un geste (si les consignes n'ont pas été vues dans cette visite).
+  const boussoleAAutoriser = typeof (window.DeviceOrientationEvent as unknown as { requestPermission?: unknown } | undefined)?.requestPermission === 'function'
 
-  const afficheProche = useMemo(() => {
-    if (!coords) return null
-    return affiches
-      .map((a) => ({ a, p: positionAffiche(a) }))
-      .filter((x) => x.p)
-      .map((x) => ({ a: x.a, d: distanceM(coords, x.p!) }))
-      .filter((x) => x.d <= DISTANCE_INDICE_M)
-      .sort((x, y) => x.d - y.d)[0]
-  }, [affiches, coords])
+  // La position est demandée dès l'ouverture : sans elle, impossible de situer les spectacles.
+  const { etat: etatPosition, demander } = position
+  useEffect(() => {
+    if (etatPosition === 'inconnu') demander()
+  }, [etatPosition, demander])
 
-  const monument = useMemo(() => {
-    if (!coords) return null
+  const reperes = useMemo<Repere[]>(() => {
+    const ici = position.coords
+    if (!ici) return []
     return lieuxVisibles(etat)
       .filter((l) => animationsDuLieu(etat, l.id).active)
-      .map((l) => ({ l, d: distanceM(coords, l) }))
+      .map((l) => {
+        const d = distanceM(ici, l)
+        return { l, d, cap: capVers(ici, l), surPlace: estDansZone(ici, l, position.precisionM) }
+      })
       .filter((x) => x.d <= Math.max(x.l.rayonM, DISTANCE_INDICE_M))
-      .sort((x, y) => x.d - y.d)[0]
-  }, [etat, coords])
+      .sort((a, b) => a.d - b.d)
+      .slice(0, NB_MAX)
+  }, [etat, position.coords, position.precisionM])
+
+  const ouvrir = (r: Repere) => navigate(r.surPlace ? `/lieux/${r.l.id}/ra` : `/lieux/${r.l.id}`)
+  const libelle = (r: Repere) => (r.surPlace ? `${t('scanner.surPlace')} · ${t('scanner.lancer')}` : formaterDistance(r.d))
+
+  // Étiquettes dans le champ de la caméra, flèches au bord pour les autres.
+  const dansChamp: (Repere & { x: number; y: number })[] = []
+  const gauche: Repere[] = []
+  const droite: Repere[] = []
+  if (cap !== null) {
+    for (const r of reperes) {
+      const ecart = ecartCap(cap, r.cap)
+      if (Math.abs(ecart) <= CHAMP_DEG / 2) {
+        // Au-dessus du réticule : les plus proches plus bas, comme posés plus près dans la rue.
+        const proche = 1 - Math.min(1, r.d / DISTANCE_INDICE_M)
+        dansChamp.push({ ...r, x: Math.min(80, Math.max(20, 50 + (ecart / (CHAMP_DEG / 2)) * 40)), y: 24 + proche * 16 })
+      } else (ecart < 0 ? gauche : droite).push(r)
+    }
+    // Deux spectacles dans la même direction : l'étiquette du plus lointain monte d'un cran.
+    for (let i = 1; i < dansChamp.length; i++)
+      for (let j = 0; j < i; j++)
+        if (Math.abs(dansChamp[i].x - dansChamp[j].x) < 26 && Math.abs(dansChamp[i].y - dansChamp[j].y) < 7) dansChamp[i].y = dansChamp[j].y - 8
+  }
+
+  let indication: React.ReactNode = null
+  if (!position.coords) {
+    indication =
+      position.etat === 'demande' ? (
+        <p className="puce-scan" role="status">
+          <span className="spinner" /> {t('carte.recherchePosition')}
+        </p>
+      ) : (
+        <p className="puce-scan" role="status">
+          <Icone nom="pin" taille={14} />
+          <span>{t('scanner.positionRequise')}</span>
+          <button type="button" onClick={demander}>
+            {t('scanner.activerPosition')}
+          </button>
+        </p>
+      )
+  } else if (reperes.length === 0) {
+    indication = (
+      <p className="puce-scan" role="status">
+        <Icone nom="zone" taille={14} />
+        <span>{t('scanner.aucunProche')}</span>
+        <button type="button" onClick={() => navigate('/')}>
+          {t('ra.voirCarte')}
+        </button>
+      </p>
+    )
+  } else if (cap === null && boussoleAAutoriser && !boussoleDemandee) {
+    indication = (
+      <p className="puce-scan" role="status">
+        <Icone nom="boussole" taille={14} />
+        <button
+          type="button"
+          onClick={() => {
+            setBoussoleDemandee(true)
+            void demanderCapteursMouvement()
+          }}
+        >
+          {t('scanner.boussole')}
+        </button>
+      </p>
+    )
+  } else if (cap !== null) {
+    indication = <p className="puce-scan legere">{t('scanner.consigneAR')}</p>
+  }
 
   return (
-    <div className="indices-scan">
-      {monument && (
-        <button type="button" className={`indice-scan ${monument.d <= monument.l.rayonM ? 'fort' : ''}`} onClick={() => navigate(monument.d <= monument.l.rayonM ? `/lieux/${monument.l.id}/ra` : `/lieux/${monument.l.id}`)}>
-          <Icone nom={monument.d <= monument.l.rayonM ? 'cube' : 'pin'} taille={17} />
-          <span>
-            {monument.d <= monument.l.rayonM ? t('scanner.monumentIci', { lieu: monument.l.nomCourt }) : t('scanner.monumentProche', { lieu: monument.l.nomCourt, d: formaterDistance(monument.d) })}
+    <>
+      {/* Étiquettes flottantes, dans la direction de chaque spectacle (boussole). */}
+      {dansChamp.map((r) => (
+        <button
+          key={r.l.id}
+          type="button"
+          className={`etiquette-ar ${r.surPlace ? 'sur-place' : ''}`}
+          style={{ left: `${r.x}%`, top: `${r.y}%` }}
+          onClick={() => ouvrir(r)}
+        >
+          <span className="bulle-etiquette">
+            <Icone nom={r.surPlace ? 'cube' : 'pin'} taille={13} />
+            <strong>{r.l.nomCourt || r.l.nom}</strong>
+            <small>{libelle(r)}</small>
           </span>
-          <Icone nom="droite" taille={15} />
+          <span className="tige-etiquette" aria-hidden="true" />
         </button>
+      ))}
+      {[
+        { cote: 'gauche' as const, liste: gauche },
+        { cote: 'droite' as const, liste: droite },
+      ].map(({ cote, liste }) =>
+        liste.length ? (
+          <div key={cote} className={`bord-scan ${cote}`}>
+            {liste.map((r) => (
+              <button key={r.l.id} type="button" className={`fleche-scan ${r.surPlace ? 'sur-place' : ''}`} onClick={() => ouvrir(r)} aria-label={`${r.l.nom} · ${libelle(r)}`}>
+                {cote === 'gauche' && <Icone nom="gauche" taille={14} />}
+                <span>
+                  <strong>{r.l.nomCourt || r.l.nom}</strong>
+                  <small>{libelle(r)}</small>
+                </span>
+                {cote === 'droite' && <Icone nom="droite" taille={14} />}
+              </button>
+            ))}
+          </div>
+        ) : null,
       )}
-      {afficheProche && (
-        <button type="button" className="indice-scan" onClick={() => navigate(`/?repere=${encodeURIComponent(afficheProche.a.codeQr)}`)}>
-          <Icone nom="affiche" taille={17} />
-          <span>{t('scanner.afficheProche', { nom: afficheProche.a.nom, d: formaterDistance(afficheProche.d) })}</span>
-          <Icone nom="droite" taille={15} />
-        </button>
-      )}
-      <BoutonPlusScan />
-    </div>
+
+      <div className="bas-scan">
+        {/* Sans boussole (ordinateur, refus) : les spectacles proches en petites puces. */}
+        {cap === null && reperes.length > 0 && (
+          <div className="puces-spectacles" aria-label={t('scanner.proches')}>
+            {reperes.map((r) => (
+              <button key={r.l.id} type="button" className={`puce-spectacle ${r.surPlace ? 'sur-place' : ''}`} onClick={() => ouvrir(r)}>
+                <Icone nom={r.surPlace ? 'cube' : 'pin'} taille={13} />
+                <strong>{r.l.nomCourt || r.l.nom}</strong>
+                <small>{libelle(r)}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        {indication}
+        <BoutonPlusScan />
+      </div>
+    </>
   )
 }
 
-/** Caméra refusée ou absente : explication, nouvel essai, et ouverture directe d'une affiche ou d'un monument. */
+/** Caméra refusée ou absente : explication, nouvel essai, et ouverture directe d'un spectacle. */
 function ScannerSansCamera({ refus, onReessayer }: { refus: boolean; onReessayer: () => void }) {
   const { t } = useLangue()
 
   return (
     <div className="page page-defilante page-scanner">
       <div className="entete-mobile">
-        <span className="marque-mini" aria-hidden="true">
-          M
-        </span>
+        <Logo forme="rectangle" variante="clair" hauteur={34} />
         <BoutonLangue />
       </div>
       <main>
@@ -273,7 +316,7 @@ function ScannerSansCamera({ refus, onReessayer }: { refus: boolean; onReessayer
           </button>
         </div>
 
-        <ListeAffichesMonuments />
+        <ListeSpectacles />
       </main>
       <NavBas />
     </div>
@@ -281,15 +324,14 @@ function ScannerSansCamera({ refus, onReessayer }: { refus: boolean; onReessayer
 }
 
 /**
- * Toutes les affiches diffusées et tous les monuments, à ouvrir sans scanner : sous le bouton « + » de la
- * caméra, et sur l'écran sans caméra. Les plus proches d'abord quand la position est connue.
+ * Tous les spectacles, à ouvrir sans scanner : sous le bouton « Spectacles » de la caméra, et sur l'écran
+ * sans caméra. Les plus proches d'abord quand la position est connue.
  */
-function ListeAffichesMonuments({ onChoix }: { onChoix?: () => void }) {
+function ListeSpectacles({ onChoix }: { onChoix?: () => void }) {
   const { t, tr } = useLangue()
   const navigate = useNavigate()
   const etat = useDonneesPubliques()
-  const { affiches } = useAffichesDiffusees()
-  const { coords } = usePosition()
+  const { coords, precisionM } = usePosition()
   const lieux = useMemo(() => {
     const liste = lieuxVisibles(etat)
     return coords ? [...liste].sort((a, b) => distanceM(coords, a) - distanceM(coords, b)) : liste
@@ -301,35 +343,12 @@ function ListeAffichesMonuments({ onChoix }: { onChoix?: () => void }) {
 
   return (
     <>
-      {affiches.length > 0 && (
-        <>
-          <h2 className="sous-titre-section">{t('scanner.sectionAffiches', { n: affiches.length })}</h2>
-          {affiches.map((a) => {
-            const p = positionAffiche(a)
-            const distance = p && coords ? distanceM(coords, p) : null
-            return (
-              <button key={a.codeQr} type="button" className="choix-scan" onClick={() => ouvrir(`/a/${encodeURIComponent(a.codeQr)}`)}>
-                {a.image ? <img src={a.image.url} alt="" /> : <span className="icone-choix"><Icone nom="affiche" taille={24} /></span>}
-                <div>
-                  <strong>{a.nom}</strong>
-                  <small>
-                    {a.emplacement ? `${a.emplacement.nom} · ${a.emplacement.adresse}` : t('affiches.emplacementInconnu')}
-                    {distance !== null && ` · ${formaterDistance(distance)}`}
-                  </small>
-                </div>
-                <Icone nom="droite" taille={18} />
-              </button>
-            )
-          })}
-        </>
-      )}
-
       <h2 className="sous-titre-section">{t('scanner.sectionMonuments', { n: lieux.length })}</h2>
       {lieux.map((l) => {
         const { active } = animationsDuLieu(etat, l.id)
         const distance = coords ? distanceM(coords, l) : null
         // L'animation n'est lancée que dans le rayon du lieu ; ailleurs (ou sans spectacle), sa fiche s'ouvre.
-        const dansZone = !!active && distance !== null && distance <= l.rayonM
+        const dansZone = !!active && estDansZone(coords, l, precisionM)
         return (
           <button key={l.id} type="button" className="choix-scan" onClick={() => ouvrir(dansZone ? `/lieux/${l.id}/ra` : `/lieux/${l.id}`)}>
             {l.image ? <img src={l.image} alt="" /> : <span className="icone-choix"><Icone nom="pin" taille={24} /></span>}
@@ -349,7 +368,7 @@ function ListeAffichesMonuments({ onChoix }: { onChoix?: () => void }) {
   )
 }
 
-/** Bouton « + » de la caméra : toutes les affiches et tous les monuments dans une feuille. */
+/** Bouton « Spectacles » de la caméra : tous les spectacles dans une feuille. */
 function BoutonPlusScan() {
   const { t } = useLangue()
   const [ouvert, setOuvert] = useState(false)
@@ -358,7 +377,7 @@ function BoutonPlusScan() {
     <>
       <button type="button" className="bouton-plus-scan" onClick={() => setOuvert(true)} aria-haspopup="dialog">
         <span aria-hidden="true">
-          <Icone nom="plus" taille={22} epaisseur={2.6} />
+          <Icone nom="plus" taille={16} epaisseur={2.6} />
         </span>
         {t('scanner.plus')}
       </button>
@@ -366,7 +385,7 @@ function BoutonPlusScan() {
         <EnteteFeuille titre={t('scanner.plus')} onFermer={fermer} libelleFermer={t('commun.fermer')} />
         <p className="feuille-intro">{t('scanner.plusAide')}</p>
         <div className="liste-plus-scan">
-          <ListeAffichesMonuments onChoix={fermer} />
+          <ListeSpectacles onChoix={fermer} />
         </div>
       </CoucheModale>
     </>

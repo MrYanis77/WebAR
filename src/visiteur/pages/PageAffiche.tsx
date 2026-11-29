@@ -16,7 +16,8 @@ import { consignesVues, marquerConsignesVues } from '../utils'
  * puis « Autoriser et commencer » ouvre la caméra : 8th Wall reconnaît l'affiche, l'animation 3D en
  * surgit et le SLAM la garde en place dans l'environnement du visiteur. Le moteur, le modèle et le son
  * sont téléchargés pendant les consignes. L'animation reste affichée jusqu'à ce que le visiteur choisisse
- * « Voir le lieu » : la carte s'ouvre alors sur le lieu promu (BF-02, BF-16, BF-30 à BF-33).
+ * « Terminer le spectacle » : l'événement associé s'affiche, puis la carte s'ouvre sur ce lieu (BF-02, BF-16,
+ * BF-30 à BF-33). Les affiches se scannent dehors, avec l'appareil photo du téléphone.
  */
 export default function PageAffiche() {
   const { code = '' } = useParams()

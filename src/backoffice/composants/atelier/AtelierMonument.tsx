@@ -1,18 +1,18 @@
-// Atelier du monument : le « studio 3D » de l'animation d'un monument. D'un côté la carte (satellite,
+// Atelier spectacle : l'atelier 3D de l'animation d'un spectacle. D'un côté la carte (satellite,
 // bâtiments en relief, modèle et poignées), de l'autre un seul panneau : les modèles de la scène (avec
 // « + Ajouter un modèle »), trois outils — Déplacer, Tourner, Taille — et les réglages rares, repliés.
 // Plus de parcours en 5 étapes (retours : « pas clair », « écran chargé »).
 import { useState, type ReactNode } from 'react'
 import type * as THREE from 'three'
 import { BUDGETS_3D, PLACEMENT_LIEU_DEFAUT } from '../../../commun/constantes'
-import { distanceM } from '../../../commun/geo'
+import { capVers, distanceM } from '../../../commun/geo'
 import { Icone } from '../../../commun/Icone'
 import { useEtat } from '../../../commun/store'
 import type { Animation, Lieu, PlacementGps, Reglages3D } from '../../../commun/types'
 import { useSession } from '../../session'
 import { metres } from '../sceneApercu'
 import { Curseur, OUTILS_VUE, useAutresAnimationsDuModele, virgule, type Outil } from './OutilsAtelier'
-import { OutilsStudio, ReglagesReplies, RotationStudio, SceneModeles, SectionSon, StudioRedimensionnable } from './StudioPanneau'
+import { PanneauSection, ReglagesReplies, RotationStudio, SceneModeles, SectionOutil, SectionSon, StudioRedimensionnable } from './StudioPanneau'
 import { TAILLE_MONUMENT, VueMonument } from './VueMonument'
 
 const TAILLES_RAPIDES = [2, 5, 12, 25, 50]
@@ -22,6 +22,60 @@ const CAPS: { libelle: string; cap: number }[] = [
   { libelle: 'Sud', cap: 180 },
   { libelle: 'Ouest', cap: 270 },
 ]
+
+/**
+ * Position précise du modèle 3D, toujours visible quel que soit l'outil : coordonnées GPS à 6 décimales
+ * (≈ 10 cm, comme le panneau ?diag de l'application visiteur), hauteur du socle, orientation, taille, et
+ * position par rapport au point du spectacle. Les coordonnées se copient d'un clic (essais sur le terrain).
+ */
+function PositionPrecise({ placement, lieu }: { placement: PlacementGps; lieu: Pick<Lieu, 'latitude' | 'longitude'> }) {
+  const [copie, setCopie] = useState(false)
+  const coordonnees = `${placement.latitude.toFixed(6)}, ${placement.longitude.toFixed(6)}`
+  const ecart = distanceM(lieu, placement)
+  const copier = () => {
+    void navigator.clipboard
+      ?.writeText(coordonnees)
+      .then(() => {
+        setCopie(true)
+        window.setTimeout(() => setCopie(false), 1500)
+      })
+      .catch(() => {})
+  }
+  return (
+    <div className="position-precise" aria-label="Position précise du modèle 3D">
+      <div className="position-precise-tete">
+        <span className="etiquette">Position du modèle</span>
+        <button type="button" className="btn btn-texte petit" onClick={copier} title="Copier les coordonnées GPS">
+          <Icone nom={copie ? 'check' : 'copie'} taille={13} /> {copie ? 'Copié' : 'Copier'}
+        </button>
+      </div>
+      <code className="position-precise-coords">{coordonnees}</code>
+      <dl>
+        <div>
+          <dt>Socle</dt>
+          <dd>{virgule(placement.hauteurM)} m du sol</dd>
+        </div>
+        <div>
+          <dt>Avant</dt>
+          <dd>{placement.orientationDeg === undefined ? 'face au visiteur' : `${placement.orientationDeg}° (${nomCap(placement.orientationDeg)})`}</dd>
+        </div>
+        <div>
+          <dt>Taille</dt>
+          <dd>{virgule(placement.tailleM)} m</dd>
+        </div>
+        <div>
+          <dt>Point du spectacle</dt>
+          <dd>{ecart < 0.1 ? 'dessus' : `à ${virgule(Math.round(ecart * 10) / 10)} m, cap ${Math.round(capVers(lieu, placement))}°`}</dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
+/** Direction cardinale la plus proche d'un cap (degrés). */
+function nomCap(cap: number): string {
+  return ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round((((cap % 360) + 360) % 360) / 45) % 8]
+}
 
 /** Position d'une animation de monument sans placement personnalisé (comme l'application visiteur). */
 export const placementParDefaut = (l: Pick<Lieu, 'latitude' | 'longitude'>): PlacementGps => ({ latitude: l.latitude, longitude: l.longitude, ...PLACEMENT_LIEU_DEFAUT })
@@ -75,6 +129,9 @@ export default function AtelierMonument({
   return (
     <StudioRedimensionnable
       compact={compact}
+      atelier="LIEU"
+      outils={fichier ? { outil, onOutil: setOutil, desactive } : undefined}
+      aideVue="Glisser : déplacer la carte · Clic droit : incliner · Molette : zoomer"
       vue={
         <VueMonument
           lieu={lieu}
@@ -91,27 +148,30 @@ export default function AtelierMonument({
         />
       }
     >
-        {entete}
+        {entete && (
+          <PanneauSection id="animation" titre="Animation" icone="lecture">
+            {entete}
+          </PanneauSection>
+        )}
         {choixModele && <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} />}
 
         {fichier && (
           <>
-            <OutilsStudio outil={outil} onOutil={setOutil} desactive={desactive} />
-
-            <section className="studio-section corps-studio" aria-live="polite">
+            <SectionOutil outil={outil}>
+              <PositionPrecise placement={placement} lieu={lieu} />
               {outil === 'position' && (
                 <>
                   <p className={`etat-reglage ${horsRayon ? 'alerte' : ''}`}>
                     <Icone nom={horsRayon ? 'alerte' : 'pin'} taille={16} />
                     <span>
-                      {parDefaut || ecart < 1 ? 'Sur le point du monument.' : `À ${metres(ecart)} du point du monument.`}
+                      {parDefaut || ecart < 1 ? 'Sur le point du spectacle.' : `À ${metres(ecart)} du point du spectacle.`}
                       {horsRayon && ` Hors du rayon de ${lieu.rayonM} m : le visiteur risque de ne pas le voir.`}
                     </span>
                   </p>
                   <Curseur libelle="Hauteur au-dessus du sol" valeur={placement.hauteurM} min={0} max={80} pas={0.5} onChange={(v) => maj({ hauteurM: v })} affichage={`${virgule(placement.hauteurM)} m`} desactive={desactive} />
                   <div className="actions-reglage">
                     <button type="button" className="btn btn-secondaire petit" onClick={() => maj({ latitude: lieu.latitude, longitude: lieu.longitude })} disabled={desactive || ecart < 1}>
-                      <Icone nom="pin" taille={14} /> Revenir sur le monument
+                      <Icone nom="pin" taille={14} /> Revenir sur le point du spectacle
                     </button>
                     <button type="button" className="btn btn-texte petit" onClick={() => onAnimation({ placement: undefined })} disabled={desactive || parDefaut}>
                       <Icone nom="relancer" taille={13} /> Par défaut
@@ -196,7 +256,7 @@ export default function AtelierMonument({
                   )}
                 </>
               )}
-            </section>
+            </SectionOutil>
           </>
         )}
         {son && <SectionSon>{son}</SectionSon>}

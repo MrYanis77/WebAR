@@ -6,7 +6,7 @@ import { Barres, CarteStat, EnTetePage, formaterDate, GraphiqueLignes, Legende, 
 
 const DECLENCHEURS: Record<string, string> = {
   AFFICHE: 'Reconnaissance d’affiche',
-  MONUMENT: 'Reconnaissance du monument',
+  MONUMENT: 'Arrivée au spectacle',
   MANUEL: 'Lancement manuel (GPS)',
 }
 

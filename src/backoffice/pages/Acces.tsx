@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { SECTEURS } from '../../commun/constantes'
 import { Icone } from '../../commun/Icone'
+import { Logo } from '../../commun/Logo'
 import { Altcha } from '../../commun/Altcha'
 import { messageErreur } from '../../commun/api'
 import { connexion, inscrirePartenaire, renvoyerCode, validerCode } from '../../commun/store'
@@ -10,12 +11,10 @@ function CadreAcces({ children }: { children: ReactNode }) {
   return (
     <div className="acces">
       <aside className="acces-marque">
-        <Link to="/backoffice" className="bo-logo">
-          <span className="marque">M</span>
-          <span>
-            <strong>MINDI</strong>
-            <small>VILLE DE MONTBÉLIARD</small>
-          </span>
+        {/* Sur la photo de la place, la variante « couleur » (bordeaux, coins cyan) reste lisible. */}
+        <Link to="/backoffice" className="bo-logo logo-acces" aria-label="Mira — Ville de Montbéliard">
+          <Logo forme="rectangle" variante="couleur" hauteur={64} decoratif />
+          <small>VILLE DE MONTBÉLIARD</small>
         </Link>
         <div>
           <span className="pill pill-cyan">Back-office</span>

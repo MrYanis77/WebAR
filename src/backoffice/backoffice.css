@@ -18,11 +18,13 @@
   color: var(--chalk);
   scrollbar-width: none;
 }
-.bo-logo { display: flex; align-items: center; gap: 12px; padding: 0 6px 22px; color: inherit; text-decoration: none; }
-.bo-logo .marque { display: grid; place-items: center; width: 34px; height: 34px; border: 2px solid var(--cyan); color: var(--cyan); font: 800 19px var(--font-titre); transform: rotate(-3deg); }
-.bo-logo strong, .bo-logo small { display: block; }
-.bo-logo strong { font: 700 13px var(--font-titre); letter-spacing: 1px; }
-.bo-logo small { margin-top: 2px; color: #aaa9a5; font-size: 10.5px; letter-spacing: 2px; }
+.bo-logo { display: flex; align-items: center; gap: 10px; padding: 0 2px 22px; color: inherit; text-decoration: none; }
+.bo-logo .logo-mira { display: block; flex: none; }
+.bo-logo small { display: block; color: #aaa9a5; font-size: 10.5px; font-weight: 600; letter-spacing: 2px; }
+.logo-acces { flex-direction: column; align-items: flex-start; gap: 8px; padding: 0; }
+.logo-acces .logo-mira { border-radius: 6px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); }
+.logo-acces small { color: #ece9e2; text-shadow: 0 1px 6px rgb(0 0 0 / 0.6); }
+.bo-barre-mobile strong .logo-mira { display: block; }
 .bo-espace { position: relative; margin-bottom: 14px; padding: 14px 2px; border-top: 1px solid var(--ink-3); border-bottom: 1px solid var(--ink-3); }
 .bo-espace > span { color: #8e8f91; font-size: 10.5px; letter-spacing: 1.3px; }
 .bo-espace > .bo-espace-actuel { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 0 0; border: 0; background: none; color: var(--chalk); text-align: left; }
@@ -520,7 +522,7 @@ i.cyan { background: var(--cyan); }
 /* =============================================================== Accès (connexion, inscription) */
 
 .acces { display: grid; grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.1fr); min-height: 100vh; background: var(--chalk); }
-.acces-marque { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 30px; padding: 36px 44px; overflow: hidden; background: linear-gradient(180deg, rgb(14 16 22 / 0.72) 0%, rgb(14 16 22 / 0.45) 38%, rgb(14 16 22 / 0.88) 100%), url("/images/connexion.webp") center / cover no-repeat, var(--ink); color: var(--chalk); }
+.acces-marque { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 30px; padding: 36px 44px; overflow: hidden; background: linear-gradient(180deg, rgb(14 16 22 / 0.72) 0%, rgb(14 16 22 / 0.45) 38%, rgb(14 16 22 / 0.88) 100%), url("/images/connexion-place-europeenne.webp") 62% center / cover no-repeat, var(--ink); color: var(--chalk); }
 .acces-marque > * { position: relative; z-index: 1; }
 .acces-marque h1, .acces-marque > div > p { text-shadow: 0 2px 14px rgb(0 0 0 / 0.55); }
 .acces-marque::before { content: ''; position: absolute; right: -180px; bottom: -180px; width: 480px; height: 480px; border: 1px solid rgb(216 210 198 / 0.12); border-radius: 50%; box-shadow: 0 0 0 80px rgb(216 210 198 / 0.03); }
@@ -896,8 +898,8 @@ i.cyan { background: var(--cyan); }
 .apercu-fiche-app p { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .apercu-fiche-app .pill, .apercu-fiche-monument .pill { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
 .apercu-fiche-monument { width: min(100%, 360px); overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 14px 30px rgb(95 88 77 / 0.25); }
-.apercu-fiche-monument .image { display: grid; place-items: center; height: 180px; background: linear-gradient(135deg, var(--wine), #4b1220); color: rgb(255 255 255 / 0.8); }
-.apercu-fiche-monument .image img { width: 100%; height: 100%; object-fit: cover; }
+.apercu-fiche-monument .image { position: relative; display: grid; place-items: center; height: 180px; overflow: hidden; background: linear-gradient(135deg, var(--wine), #4b1220); color: rgb(255 255 255 / 0.8); }
+.apercu-fiche-monument .image img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .apercu-fiche-monument > div:last-child { display: grid; gap: 6px; padding: 14px 16px 16px; }
 .apercu-fiche-monument strong { font: 650 18px var(--font-titre); }
 .apercu-fiche-monument small { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13.5px; }
@@ -1262,6 +1264,16 @@ i.cyan { background: var(--cyan); }
 .etat-reglage > svg { flex: none; margin-top: 2px; color: var(--wine); }
 .etat-reglage.alerte { background: var(--amber-soft); }
 .etat-reglage.alerte > svg { color: var(--amber); }
+/* Position précise du modèle 3D (atelier spectacle) */
+.position-precise { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--chalk, #fff); }
+.position-precise-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.position-precise-tete .etiquette { margin: 0; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.position-precise-tete .btn { padding: 2px 6px; }
+.position-precise-coords { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
+.position-precise dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 0; }
+.position-precise dl > div { min-width: 0; }
+.position-precise dt { color: var(--muted); font-size: 12.5px; }
+.position-precise dd { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .actions-reglage { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .reglages-avances { border: 1px solid var(--border); border-radius: 12px; background: #fff; }
 .reglages-avances > summary { padding: 11px 14px; color: var(--ink); font-size: 14.5px; font-weight: 650; cursor: pointer; }
@@ -1499,4 +1511,180 @@ i.cyan { background: var(--cyan); }
 @media (max-width: 860px) {
   .atelier-integre.studio:not(.pile) { grid-template-columns: minmax(0, 1fr); }
   .poignee-studio { display: none; }
+}
+
+/* =============================================================== Ateliers 3D inspirés de Blender
+   (retours « Problème.docx », novembre 2026) : barre du haut sombre, étagère d'outils verticale sur la
+   vue, panneau « Propriétés » fait de sections repliables, barre d'état des raccourcis. Les zones se
+   masquent (T, N) et le panneau se redimensionne : l'atelier se compose selon chacun. */
+.studio-blender {
+  grid-template-areas: 'barre barre barre' 'vue poignee panneau' 'statut statut statut';
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border-color: #121316;
+  background: var(--ink);
+}
+.atelier-integre.studio.studio-blender:not(.pile) { grid-template-columns: minmax(0, 1fr) 8px min(var(--largeur-panneau, 460px), calc(100% - 368px)); }
+.atelier-integre.studio.studio-blender.sans-panneau:not(.pile) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'barre' 'vue' 'statut'; }
+.studio-blender.pile { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'barre' 'vue' 'panneau'; grid-template-rows: auto 380px auto; }
+.studio-blender > .barre-studio { grid-area: barre; }
+.studio-blender > .atelier-integre-vue { grid-area: vue; }
+.studio-blender > .poignee-studio { grid-area: poignee; }
+.studio-blender > .panneau-studio { grid-area: panneau; }
+.studio-blender > .statut-studio { grid-area: statut; }
+.studio-blender kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid rgb(255 255 255 / 0.2); border-radius: 4px; background: rgb(255 255 255 / 0.07); color: inherit; font: 650 11px/1 var(--font-texte); }
+
+.barre-studio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 42px; padding: 5px 10px; border-bottom: 1px solid #0c0d0f; background: var(--ink); color: #ece9e3; }
+.nom-atelier { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--ink-3); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.nom-atelier svg { color: var(--cyan); }
+.nom-atelier.affiche { box-shadow: inset 3px 0 0 var(--cyan); }
+.nom-atelier.spectacle { box-shadow: inset 3px 0 0 #e7a3b0; }
+.nom-atelier.spectacle svg { color: #e7a3b0; }
+.espace-barre { flex: 1; }
+.bascules-studio { display: flex; gap: 3px; padding: 3px; border-radius: 8px; background: #121316; }
+.bascules-studio button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: #a9a59e; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bascules-studio button:hover { color: #fff; }
+.bascules-studio button[aria-pressed='true'] { background: var(--ink-3); color: #fff; }
+.bascules-studio button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+
+.etagere-outils { position: absolute; top: 12px; left: 12px; z-index: 5; display: grid; gap: 4px; padding: 5px; border-radius: 12px; background: rgb(30 32 36 / 0.92); box-shadow: 0 4px 16px rgb(0 0 0 / 0.28); }
+.etagere-outils button { position: relative; display: grid; justify-items: center; gap: 3px; width: 62px; padding: 9px 4px 6px; border: 0; border-radius: 8px; background: none; color: #ddd9d2; font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer; }
+.etagere-outils button:hover:not(:disabled) { background: var(--ink-3); color: #fff; }
+.etagere-outils button.actif { background: var(--wine); color: #fff; }
+.etagere-outils button:disabled { cursor: not-allowed; opacity: 0.45; }
+.etagere-outils button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.etagere-outils kbd { position: absolute; top: 3px; right: 3px; min-width: 14px; height: 14px; padding: 0 3px; border: 0; background: rgb(255 255 255 / 0.13); font-size: 9.5px; }
+.etagere-outils .spinner { justify-self: center; margin: 4px 0; }
+.studio-blender:has(.etagere-outils) .vue-atelier .atelier-outils-vue { left: 88px; max-width: calc(100% - 100px); }
+
+.studio-blender > .poignee-studio { border-inline: 1px solid #0c0d0f; background: var(--ink-2); }
+.studio-blender > .poignee-studio span { background: #5d5f63; }
+.studio-blender > .poignee-studio:hover span,
+.studio-blender.redimension > .poignee-studio span { background: var(--cyan); }
+
+.atelier-integre.studio-blender .panneau-studio { gap: 8px; padding: 0 0 12px; border-left: 0; background: #efede8; }
+.titre-proprietes { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px; background: var(--ink-2); color: #e9e6e0; font-size: 12px; font-weight: 750; letter-spacing: 0.6px; text-transform: uppercase; }
+.titre-proprietes svg { color: var(--cyan); }
+.panneau-section { flex: none; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.tete-section { display: flex; align-items: center; gap: 7px; width: 100%; padding: 9px 10px; border: 0; background: var(--sand-2); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; }
+.panneau-section:not(.ouvert) .tete-section { background: #fff; }
+.tete-section:hover { background: var(--sand); }
+.tete-section:focus-visible { outline: 2px solid var(--wine); outline-offset: -2px; }
+.tete-section .triangle { flex: none; color: var(--muted-2); }
+.tete-section > svg:nth-of-type(2) { flex: none; color: var(--wine); }
+.tete-section > span { flex: 1; min-width: 0; }
+.tete-section small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.tete-section .pastille-alerte { margin: 0; }
+.corps-section { display: grid; gap: 10px; padding: 12px; }
+.contenu-transformation { display: grid; gap: 10px; }
+.corps-section > .choix-animation { padding-bottom: 0; }
+
+.statut-studio { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 12px; border-top: 1px solid #0c0d0f; background: var(--ink); color: #a9a59e; font-size: 12px; }
+.statut-studio span { display: inline-flex; align-items: center; gap: 5px; }
+.statut-studio .aide-statut { margin-left: auto; }
+
+/* Fichiers : accès aux deux ateliers, et atelier de chaque modèle. */
+.boutons-ateliers { display: flex; flex-wrap: wrap; gap: 8px; }
+.type-modele { display: grid; gap: 6px; }
+.type-modele .etiquette { color: var(--muted); font-size: 13px; font-weight: 650; }
+.choix-type-modele { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: var(--sand-2); }
+.choix-type-modele button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.choix-type-modele button.actif { background: #fff; color: var(--wine); box-shadow: 0 1px 4px rgb(0 0 0 / 0.1); }
+.choix-type-modele button:disabled:not(.actif) { cursor: not-allowed; opacity: 0.5; }
+
+/* Fenêtre des ateliers (page Fichiers) : barre du haut sombre avec les deux espaces de travail. */
+.atelier-blender { background: var(--ink); }
+.atelier-blender > .atelier-tete { gap: 10px 14px; padding: 8px 14px; border-bottom: 1px solid #0c0d0f; background: #16181b; color: #ece9e3; }
+.atelier-blender .atelier-tete .bo-icone { background: var(--ink-3); color: #fff; }
+.atelier-blender .atelier-tete .btn-fantome { border-color: #4a4c50; color: #e2dfd9; }
+.atelier-blender .atelier-tete .btn-fantome:disabled { opacity: 0.45; }
+.atelier-blender .retour-atelier.ok { color: #8fe3d9; }
+.atelier-blender .retour-atelier.ko { color: #f2b8c2; }
+.titre-atelier-3d { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; white-space: nowrap; }
+.titre-atelier-3d svg { color: var(--cyan); }
+.espaces-atelier { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: #0c0d0f; }
+.espaces-atelier button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 7px; background: none; color: #a9a59e; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.espaces-atelier button:hover:not(:disabled) { color: #fff; }
+.espaces-atelier button.actif { background: var(--ink-3); color: #fff; box-shadow: inset 0 -2px 0 var(--cyan); }
+.espaces-atelier button:disabled { cursor: not-allowed; opacity: 0.4; }
+.choix-modele-atelier { display: flex; align-items: center; gap: 8px; color: #a9a59e; font-size: 13px; font-weight: 650; }
+.choix-modele-atelier select { max-width: 280px; padding: 6px 8px; border: 1px solid #3f4246; border-radius: 7px; background: var(--ink-2); color: #fff; font: inherit; font-size: 14px; }
+.atelier-blender .atelier-actions { margin-left: auto; }
+.atelier-blender .atelier-corps-modal > .atelier-integre { border: 0; border-radius: 0; }
+/* Dans la fenêtre, l'onglet actif nomme déjà l'atelier. */
+.atelier-blender .barre-studio .nom-atelier { display: none; }
+.atelier-vide { display: grid; place-content: center; justify-items: center; gap: 10px; max-width: 520px; margin: 0 auto; padding: 40px 24px; color: #e9e6e0; text-align: center; }
+.atelier-vide svg { color: var(--cyan); }
+.atelier-vide strong { font: 650 21px var(--font-titre); }
+.atelier-vide p { color: #b9b5ae; font-size: 15px; line-height: 1.55; }
+
+/* Aperçus de la fiche (affiche, spectacle) : un long mot ou une longue description ne déborde plus du cadre. */
+.apercu-fiche-app, .apercu-fiche-monument > div { min-width: 0; overflow-wrap: anywhere; }
+.apercu-fiche-app p, .apercu-fiche-monument p { white-space: pre-line; }
+.apercu-fiche-app > strong, .apercu-fiche-monument strong { overflow-wrap: anywhere; }
+
+/* Formulaires récapitulatifs (fin de création d'une affiche ou d'un spectacle) : tout est modifiable sur place. */
+.recap-formulaire { display: grid; gap: 14px; margin-bottom: 18px; }
+.bloc-recap { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 14px; background: #fff; }
+.bloc-recap legend { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px; margin-left: -6px; color: var(--ink); font: 650 16px var(--font-titre); }
+.bloc-recap legend svg { color: var(--wine); }
+.ligne-recap { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ligne-recap > div { flex: 1; min-width: 0; }
+.ligne-recap strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne-recap small { color: var(--muted); font-size: 13.5px; }
+.vignette-recap { flex: none; width: 56px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--sand-2); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+.vignette-recap.vide { display: grid; place-items: center; color: var(--muted-2); }
+.vignette-recap.large { width: 96px; height: 64px; }
+.resume-recap { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin: 0; }
+.resume-recap div { min-width: 0; }
+.resume-recap dt { color: var(--muted); font-size: 12.5px; font-weight: 650; letter-spacing: 0.3px; text-transform: uppercase; }
+.resume-recap dd { margin: 2px 0 0; overflow-wrap: anywhere; font-weight: 600; }
+.actions-recap { display: flex; flex-wrap: wrap; gap: 8px; }
+.resume-qr { margin: 0; color: var(--muted); }
+.resume-qr strong { color: var(--ink); font-size: 18px; }
+.resume-qr.erreur strong { color: var(--wine); }
+.bloc-recap .grille-champs { margin: 0; }
+.bloc-recap.erreur { border-color: var(--wine); }
+.bouton-fichier { position: relative; overflow: hidden; cursor: pointer; }
+.bouton-fichier input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.case-recap { align-self: end; padding-bottom: 10px; }
+.ligne-traductions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; }
+
+/* Ateliers en pleine page, responsives (retours : pas une fenêtre, toute la page). Dans la création d'une
+   affiche ou d'un spectacle, l'atelier occupe toute la largeur et la hauteur restante de l'écran ; depuis
+   Fichiers, il couvre toute la page. Le panneau des propriétés reste large (460 px par défaut). */
+.editeur-affiche.pleine-largeur .editeur-formulaire { padding-inline: 16px; }
+.atelier-etape { max-width: none; height: max(560px, calc(100dvh - 230px)); margin-inline: 0; }
+.atelier-3d.atelier-blender { inset: 0; }
+.atelier-integre.studio-blender .panneau-studio { font-size: 15px; }
+.atelier-integre.studio-blender .tete-section { padding: 11px 12px; font-size: 15px; }
+
+/* Écran étroit (tablette en portrait, téléphone) : la vue en haut, les propriétés dessous, sur toute la
+   largeur ; plus de poignée ni de barre des raccourcis clavier. */
+@media (max-width: 960px) {
+  .atelier-integre.studio.studio-blender:not(.pile),
+  .atelier-integre.studio.studio-blender.sans-panneau:not(.pile) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'barre' 'vue' 'panneau';
+    grid-template-rows: auto minmax(300px, 52vh) auto;
+    height: auto;
+    overflow: visible;
+  }
+  .studio-blender > .poignee-studio,
+  .studio-blender > .statut-studio,
+  .studio-blender .bascules-studio kbd { display: none; }
+  .atelier-integre.studio-blender .panneau-studio { overflow: visible; border-top: 1px solid #0c0d0f; }
+  .atelier-etape { height: auto; }
+  .editeur-affiche.pleine-largeur .editeur-formulaire { padding-inline: 8px; }
+  .atelier-3d.atelier-blender { overflow-y: auto; grid-template-rows: auto auto; }
+  .atelier-blender .atelier-corps-modal { min-height: auto; }
+  .atelier-blender .atelier-corps-modal > .atelier-integre { height: auto; }
+  .etagere-outils { top: 8px; left: 8px; padding: 4px; }
+  .etagere-outils button { width: 52px; padding: 7px 2px 5px; font-size: 10.5px; }
+  .studio-blender:has(.etagere-outils) .vue-atelier .atelier-outils-vue { left: 72px; max-width: calc(100% - 80px); }
+}
+@media (max-width: 560px) {
+  .atelier-blender > .atelier-tete { padding: 8px 10px; }
+  .choix-modele-atelier { width: 100%; }
+  .choix-modele-atelier select { flex: 1; max-width: none; }
+  .atelier-blender .atelier-actions { width: 100%; margin-left: 0; }
 }

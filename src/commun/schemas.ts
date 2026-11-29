@@ -121,6 +121,9 @@ export const schemaAssemblage = z
 /** Dossier de rangement d'un fichier ; vide ou null : hors dossier. */
 export const schemaDossier = z.object({ dossier: z.string().trim().max(80).nullable().transform((d) => d || null) })
 
+/** Atelier d'un modèle 3D : « modèle affiche » (atelier affiche) ou « modèle spectacle » (atelier spectacle). */
+export const schemaUsageModele = z.object({ usage: z.enum(['AFFICHE', 'LIEU']) })
+
 export const schemaPlacementGps = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),

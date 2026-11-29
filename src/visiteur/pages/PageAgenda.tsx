@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
+import { Logo } from '../../commun/Logo'
 import { animationActive } from '../../commun/store'
 import type { Animation, Lieu } from '../../commun/types'
 import { useDonneesPubliques } from '../donneesPubliques'
@@ -11,23 +12,28 @@ import { lieuxVisibles } from '../utils'
 
 const JOUR_MS = 86_400_000
 
+/** Clé d'une catégorie : le libellé français, sans casse ni accents (« Sport » et « sport » se regroupent). */
+const cleCategorie = (l: Lieu) => l.categorie.fr.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 /**
  * Agenda en deux parties : « À vivre en ce moment » (spectacles en cours, à voir dès maintenant sur
  * place) et « Bientôt » (prochaines sorties), selon la période de validité des animations (BF-22, BF-26).
  */
 export default function PageAgenda() {
-  const { t, date } = useLangue()
+  const { t, tr, date } = useLangue()
   const etat = useDonneesPubliques()
   const navigate = useNavigate()
   const lieux = useMemo(() => lieuxVisibles(etat), [etat])
   const [filtre, setFiltre] = useState<string>('tous')
   const now = new Date()
 
-  const elements = etat.animations
+  const programmes = etat.animations
     .filter((a) => a.type === 'LIEU' && a.statut === 'PUBLIEE' && lieux.some((l) => l.id === a.lieuId))
     .filter((a) => !a.fin || new Date(a.fin) >= now)
-    .filter((a) => filtre === 'tous' || a.lieuId === filtre)
     .map((a) => ({ a, lieu: lieux.find((l) => l.id === a.lieuId)!, enCours: animationActive(a, now) }))
+  // Filtres : les catégories des lieux (culture, sport…), et non un bouton par spectacle (retours).
+  const categories = [...new Map(programmes.filter((e) => cleCategorie(e.lieu)).map((e) => [cleCategorie(e.lieu), e.lieu])).entries()]
+  const elements = programmes.filter((e) => filtre === 'tous' || cleCategorie(e.lieu) === filtre)
   const maintenant = elements.filter((e) => e.enCours).sort((x, y) => (x.a.fin ?? '9999').localeCompare(y.a.fin ?? '9999'))
   const bientot = elements.filter((e) => !e.enCours).sort((x, y) => x.a.debut.localeCompare(y.a.debut))
 
@@ -70,24 +76,24 @@ export default function PageAgenda() {
   return (
     <div className="page page-defilante page-agenda">
       <div className="entete-mobile">
-        <span className="marque-mini" aria-hidden="true">
-          M
-        </span>
+        <Logo forme="rectangle" variante="clair" hauteur={34} />
         <BoutonLangue />
       </div>
       <main>
         <p className="eyebrow">{t('agenda.sur')}</p>
         <h1>{t('agenda.titre')}</h1>
-        <div className="filtres" role="group" aria-label={t('nav.agenda')}>
-          <button type="button" aria-pressed={filtre === 'tous'} onClick={() => setFiltre('tous')}>
-            {t('agenda.tous')}
-          </button>
-          {lieux.map((l) => (
-            <button key={l.id} type="button" aria-pressed={filtre === l.id} onClick={() => setFiltre(l.id)}>
-              {l.nomCourt}
+        {categories.length > 1 && (
+          <div className="filtres filtres-categories" role="group" aria-label={t('agenda.categories')}>
+            <button type="button" aria-pressed={filtre === 'tous'} onClick={() => setFiltre('tous')}>
+              {t('agenda.tous')}
             </button>
-          ))}
-        </div>
+            {categories.map(([cle, l]) => (
+              <button key={cle} type="button" aria-pressed={filtre === cle} onClick={() => setFiltre(cle)}>
+                {tr(l.categorie)}
+              </button>
+            ))}
+          </div>
+        )}
 
         <section className="section-agenda" aria-labelledby="agenda-maintenant">
           <div className="titre-agenda">

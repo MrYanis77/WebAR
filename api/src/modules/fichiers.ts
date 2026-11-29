@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { MODELE_3D_MAX_MO } from '../../../src/commun/constantes.js'
-import { schemaAssemblage, schemaDossier, schemaOptimisation, schemaReglages3D } from '../../../src/commun/schemas.js'
+import { schemaAssemblage, schemaDossier, schemaOptimisation, schemaReglages3D, schemaUsageModele } from '../../../src/commun/schemas.js'
 import type { ParametresOptimisation, Reglages3D } from '../../../src/commun/types.js'
 import { prisma } from '../db.js'
 import { ErreurApi, introuvable } from '../erreurs.js'
@@ -165,6 +165,41 @@ routesFichiers.patch('/:id/dossier', valider(schemaDossier), async (req, res) =>
   if (!f) throw introuvable('Fichier introuvable.')
   verifierProprietaire(req, f.proprietaire_id)
   const maj = await prisma.fichier.update({ where: { id: f.id }, data: { dossier: (req.body as { dossier: string | null }).dossier }, include: { fichier_clip: true } })
+  res.json(serialiserFichier(maj, await chargerProprietaires()))
+})
+
+/**
+ * Atelier d'un modèle 3D : « modèle affiche » (atelier affiche) ou « modèle spectacle » (atelier spectacle,
+ * réservé à la mairie). Le budget de contrôle n'est pas le même : le contrôle automatique est relancé. Un
+ * modèle déjà utilisé par une animation de l'autre type garde son atelier.
+ */
+routesFichiers.patch('/:id/usage', valider(schemaUsageModele), async (req, res) => {
+  const u = req.utilisateur!
+  const usage = (req.body as { usage: 'AFFICHE' | 'LIEU' }).usage
+  const f = await prisma.fichier.findUnique({ where: { id: idParam(req) } })
+  if (!f) throw introuvable('Fichier introuvable.')
+  verifierProprietaire(req, f.proprietaire_id)
+  if (f.type !== 'MODELE_3D') throw new ErreurApi(400, 'Seul un modèle 3D s’associe à un atelier.')
+  if (usage === 'LIEU' && u.role !== 'AGENT') throw new ErreurApi(403, 'Les modèles spectacle sont réservés à la mairie.')
+  if (f.usage_fichier === usage) return res.json(serialiserFichier(await prisma.fichier.findUniqueOrThrow({ where: { id: f.id }, include: { fichier_clip: true } }), await chargerProprietaires()))
+  const autreType = await prisma.animation.count({ where: { modele_id: f.id, type: usage === 'LIEU' ? 'AFFICHE' : 'LIEU' } })
+  if (autreType)
+    throw new ErreurApi(
+      409,
+      `Ce modèle est utilisé par ${autreType > 1 ? `${autreType} animations` : 'une animation'} ${usage === 'LIEU' ? 'd’affiche' : 'de spectacle'} : il reste un ${usage === 'LIEU' ? 'modèle affiche' : 'modèle spectacle'}.`,
+    )
+  // Nouveau contrôle au budget du nouvel atelier ; un modèle déjà conforme le reste s'il le réussit.
+  const etaitConforme = f.statut_controle === 'CONFORME'
+  const maj = await prisma.$transaction(async (tx) => {
+    const r = await tx.fichier.update({
+      where: { id: f.id },
+      data: { usage_fichier: usage, controle_termine_le: null, statut_controle: 'EN_COURS', raison_refus: null },
+      include: { fichier_clip: true },
+    })
+    await journaliser(auteur(req), 'FICHIER_ATELIER', 'Fichier', f.id, f.nom_original, { atelier: usage === 'LIEU' ? 'spectacle' : 'affiche' }, tx)
+    return r
+  })
+  planifierControle(f.id, { validerSiConforme: etaitConforme })
   res.json(serialiserFichier(maj, await chargerProprietaires()))
 })
 

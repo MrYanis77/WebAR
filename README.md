@@ -1,4 +1,4 @@
-# Mindi — WebAR
+# Mira — WebAR
 
 Application web de **réalité augmentée** qui relie le patrimoine de Montbéliard aux événements de la ville.
 
@@ -152,7 +152,7 @@ Dans le même menu, onglet **Zones d'affichage**, créez les **zones d'affichage
 **Fichiers 3D & sons › Choisir un fichier** (ou glissez-le dans le cadre).
 
 - Formats acceptés : **GLB** (modèle 3D, avec ses animations intégrées), **MP3 / M4A** (son), **PNG / JPEG**.
-- Choisissez l'**usage** : animation d'affiche (petite, 30 000 triangles maximum) ou animation de lieu (grande, 100 000 triangles maximum).
+- Choisissez l'**usage** : animation d'affiche (petite, 30 000 triangles maximum) ou animation de lieu (grande, 200 000 triangles maximum).
 - Le serveur contrôle le fichier automatiquement. Vérifiez l'aperçu, puis cliquez sur **Valider l'enregistrement**.
 
 **Ouvrir l'atelier** sur un modèle permet de :
@@ -304,6 +304,31 @@ Les tests de l'API recréent une base séparée, `webar_test`, à chaque lanceme
 
 `vercel.json` ne déploie que le site sans l'API : seul, il ne peut rien afficher.
 
+**Nginx devant Node.js** (VPS Ubuntu) : nginx ne doit pas servir `dist/` seul. Sinon, `/api/...` et
+`/uploads/...` renvoient la page `index.html` au lieu des données, et le site n'a rien à afficher. Il relaie
+tout vers l'API (qui sert aussi le site) :
+
+```nginx
+server {
+    server_name mira-ar.tech;
+    client_max_body_size 110m;            # modèles 3D jusqu'à 100 Mo
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;          # optimisation des modèles 3D
+    }
+    # listen 443 ssl ; certificats : ceux de Certbot
+}
+```
+
+Sur le serveur : `.env` avec `NODE_ENV=production`, `DATABASE_URL`, `DOMAINE_APPLICATION=https://mira-ar.tech`,
+`SESSION_SECRET` et `CSRF_SECRET` (longues chaînes aléatoires),
+puis `npm ci`, `npm run build` et `npm start`, lancé en service (systemd ou pm2) pour redémarrer tout seul.
+Vérification : `https://mira-ar.tech/api/v1/public/lieux` doit renvoyer du JSON.
+
 ---
 
 ## 10. Détails techniques
@@ -323,7 +348,7 @@ Le site appelle l'API sous `/api/v1` (relayée par Vite en développement) ; les
 
 | Fichier | Maximum | Contrôle |
 | --- | --- | --- |
-| Modèle 3D GLB | 100 Mo ; 30 000 triangles (affiche) ou 100 000 (monument) | glTF-Validator, triangles, textures, animations intégrées |
+| Modèle 3D GLB | 100 Mo ; 30 000 triangles (affiche) ou 200 000 (monument) | glTF-Validator, triangles, textures, animations intégrées |
 | Son MP3 / AAC | 2 Mo, 120 s | ffprobe |
 | Image (affiche, visuel) | 30 Mo, 600 px minimum sur le petit côté | file-type, réencodage sharp |
 

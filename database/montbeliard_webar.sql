@@ -1,5 +1,5 @@
 -- =============================================================================
---  Mindi — base de données MySQL / MariaDB
+--  Mira — base de données MySQL / MariaDB
 --  Compatible MySQL 8.0.16+ / 8.4 LTS et MariaDB 10.4+ (XAMPP).
 --
 --  Reprend les tables du cahier des charges technique (section 7), adaptées à
@@ -94,7 +94,7 @@ CREATE TABLE fichier (
   id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
   proprietaire_id   INT UNSIGNED NOT NULL,
   type              ENUM('MODELE_3D','SON','IMAGE') NOT NULL,
-  usage_fichier     ENUM('AFFICHE','LIEU') NULL COMMENT 'Budget de complexité : affiche 30 000 triangles, lieu 100 000',
+  usage_fichier     ENUM('AFFICHE','LIEU') NULL COMMENT 'Budget de complexité : affiche 30 000 triangles, lieu 200 000',
   nom_original      VARCHAR(255) NOT NULL,
   dossier           VARCHAR(80)  NULL COMMENT 'Dossier de rangement (affiche, modèle 3D, son)',
   chemin            VARCHAR(255) NOT NULL COMMENT 'Fichier optimisé, nom généré par le serveur',
@@ -168,6 +168,7 @@ CREATE TABLE lieu (
   longitude         DECIMAL(9,6) NOT NULL,
   rayon_m           SMALLINT UNSIGNED NOT NULL DEFAULT 50 COMMENT 'Rayon de proximité (BF-08)',
   visuel_id         INT UNSIGNED NULL COMMENT 'Image de la fiche',
+  -- Ancre cloud ARCore (application mobile) : posée sur place par un agent, retrouvée par les visiteurs.
   acces_libre       BOOLEAN NOT NULL DEFAULT TRUE,
   -- Score du match (Stade uniquement, BF-52)
   equipe_domicile   VARCHAR(30) NULL,

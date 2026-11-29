@@ -74,7 +74,10 @@ export default function PageAffiches() {
             {liste.map((a) => {
               const c = reglePublication(etat, a)
               const n = Object.values(c).filter(Boolean).length
-              const alerte = alerteAnimationAffiche(animationDe(a), a)
+              // Affiche en brouillon dont l'animation est aussi en brouillon : elles seront activées
+              // ensemble à la publication, rien à vérifier (l'alerte inquiétait sans raison).
+              const anim = animationDe(a)
+              const alerte = a.statut === 'BROUILLON' && anim?.statut === 'BROUILLON' ? null : alerteAnimationAffiche(anim, a)
               return (
                 <article key={a.id} className="carte-affiche">
                   <button type="button" className="miniature-affiche" onClick={() => navigate(`/backoffice/affiches/${a.id}`)} aria-label={`Ouvrir ${a.nom}`}>
@@ -87,9 +90,9 @@ export default function PageAffiches() {
                         {n}/4 conditions
                       </span>
                       {alerte && (
-                        <span className="pill pill-amber" title={alerte}>
+                        <Link to={`/backoffice/affiches/${a.id}`} state={{ etape: 5 }} className="pill pill-amber" title={alerte}>
                           Animation à vérifier
-                        </span>
+                        </Link>
                       )}
                     </div>
                     <h3>{a.nom}</h3>

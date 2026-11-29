@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router'
-import { distanceM } from '../commun/geo'
+import { dansZone } from '../commun/geo'
 import { useLangue } from '../commun/i18n'
 import { Icone } from '../commun/Icone'
 import { useDonneesPubliques } from './donneesPubliques'
@@ -24,7 +24,7 @@ const PageMentions = lazy(() => import('./pages/PageMentions'))
 function MessageProximite() {
   const { t } = useLangue()
   const etat = useDonneesPubliques()
-  const { coords } = usePosition()
+  const { coords, precisionM } = usePosition()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const dejaVus = useRef(new Set<string>())
@@ -33,13 +33,13 @@ function MessageProximite() {
   useEffect(() => {
     if (!coords) return
     const proche = lieuxVisibles(etat).find(
-      (l) => distanceM(coords, l) <= l.rayonM && !!animationsDuLieu(etat, l.id).active && !dejaVus.current.has(l.id),
+      (l) => dansZone(coords, l, precisionM) && !!animationsDuLieu(etat, l.id).active && !dejaVus.current.has(l.id),
     )
     if (proche) {
       dejaVus.current.add(proche.id)
       setLieuId(proche.id)
     }
-  }, [coords, etat])
+  }, [coords, precisionM, etat])
 
   useEffect(() => {
     if (!lieuId) return

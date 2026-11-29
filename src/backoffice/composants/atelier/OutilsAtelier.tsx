@@ -9,6 +9,7 @@ import { attendreControle, enregistrerReglages3D, importerFichier, optimiserMode
 import type { Animation, Fichier, MesureModele, ParametresOptimisation, Reglages3D, Texte3, TypeAnimation } from '../../../commun/types'
 import { useSession } from '../../session'
 import { formaterPoids, Onglets } from '../../ui'
+import { LIBELLES_ATELIER } from './ateliers'
 
 export type Outil = 'position' | 'rotation' | 'taille' | 'rendu' | 'fichier'
 
@@ -252,7 +253,7 @@ export function SectionFichier({ fichier, desactive }: { fichier: Fichier; desac
 
   return (
     <div className="section-outil">
-      <TitreOutil titre={fichier.nomOriginal} consigne={`Budget ${fichier.usage === 'LIEU' ? 'animation de monument' : 'animation d’affiche'}`} />
+      <TitreOutil titre={fichier.nomOriginal} consigne={`Budget ${fichier.usage === 'LIEU' ? 'modèle spectacle' : 'modèle affiche'}`} />
       <ul className="mesures-modele">
         <Mesure libelle="Poids" valeur={formaterPoids(fichier.tailleOctets)} ok={fichier.tailleOctets <= budget.poidsMo * 1_000_000} />
         <Mesure libelle="Triangles" valeur={`${(fichier.nbTriangles ?? 0).toLocaleString('fr-FR')} / ${budget.triangles.toLocaleString('fr-FR')}`} ok={(fichier.nbTriangles ?? 0) <= budget.triangles} />
@@ -467,20 +468,24 @@ export function ChoixModele({
   dossierPrioritaire?: string
 }) {
   const etat = useEtat()
-  const modeles = useFichiersConformes('MODELE_3D')
+  // Un modèle appartient à un atelier : l'atelier affiche ne propose que les modèles affiche, l'atelier
+  // spectacle que les modèles spectacle (boutons « Modèle affiche / Modèle spectacle » dans Fichiers).
+  const conformes = useFichiersConformes('MODELE_3D')
+  const modeles = useMemo(() => conformes.filter((f) => f.usage === animation.type), [conformes, animation.type])
   const imp = useImport(animation.type)
   const fichier = etat.fichiers.find((f) => f.id === animation.modeleId)
   const clips = (fichier?.clips ?? []).filter((c) => c.nom !== NOM_ANIMATION_COMBINEE)
   const budget = BUDGETS_3D[animation.type]
   const depasse = !!fichier && ((fichier.nbTriangles ?? 0) > budget.triangles || fichier.tailleOctets > budget.poidsMo * 1_000_000)
+  const libelle = LIBELLES_ATELIER[animation.type].modele.toLowerCase()
   return (
     <div className="choix-modele">
       <label className={`champ ${erreur ? 'erreur' : ''}`}>
         <span className="etiquette">
-          Modèle 3D <BoutonImport type="MODELE_3D" enCours={imp.enCours} desactive={desactive} onFichier={(f) => void imp.importer(f, 'MODELE_3D').then((id) => id && onChange({ modeleId: id, clipIndice: undefined }))} />
+          {LIBELLES_ATELIER[animation.type].modele} <BoutonImport type="MODELE_3D" enCours={imp.enCours} desactive={desactive} onFichier={(f) => void imp.importer(f, 'MODELE_3D').then((id) => id && onChange({ modeleId: id, clipIndice: undefined }))} />
         </span>
         <select value={animation.modeleId ?? ''} onChange={(e) => onChange({ modeleId: e.target.value || undefined, clipIndice: undefined })} disabled={desactive}>
-          <option value="">Choisir un modèle…</option>
+          <option value="">{modeles.length ? `Choisir un ${libelle}…` : `Aucun ${libelle} : importez un GLB`}</option>
           {/* Modèles regroupés par dossier de la bibliothèque ; celui de l'affiche d'abord. */}
           {groupesParDossier(modeles, dossierPrioritaire).map(([nomGroupe, liste]) => (
             <optgroup key={nomGroupe} label={nomGroupe}>

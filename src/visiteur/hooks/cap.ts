@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { suivreCap } from '../ra/moteur'
+import { suivreCap } from '../ra/boussole'
 
 /**
  * Cap de la caméra arrière (0 = nord), lu sur la boussole du téléphone, pour indiquer au visiteur où

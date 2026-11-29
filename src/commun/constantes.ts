@@ -5,9 +5,12 @@ export const VERSION_CHARTE = '1.0'
 
 export const RAYON_PAR_DEFAUT_M = 50
 /** Sans reconnaissance dans ce délai, un conseil s'affiche (section 4.2). */
-export const DELAI_AFFICHE_NON_RECONNUE_S = 15
-/** Placement GPS par défaut d'une animation de lieu (position du lieu) : hauteur du socle et taille, en mètres. */
-export const PLACEMENT_LIEU_DEFAUT = { hauteurM: 10, tailleM: 12 } as const
+export const DELAI_AFFICHE_NON_RECONNUE_S = 8
+/**
+ * Placement par défaut d'une animation de lieu : hauteur du socle et taille, en mètres. Le spectacle
+ * apparaît posé au sol devant le visiteur dès qu'il est dans la zone du lieu.
+ */
+export const PLACEMENT_LIEU_DEFAUT = { hauteurM: 0, tailleM: 12 } as const
 export const LIMITE_SIGNALEMENTS_PAR_HEURE = 5
 export const COMMENTAIRE_MAX = 500
 
@@ -16,7 +19,7 @@ export const MODELE_3D_MAX_MO = 100
 
 export const BUDGETS_3D = {
   AFFICHE: { poidsMo: MODELE_3D_MAX_MO, triangles: 30_000, texturePx: 1024, sonMo: 1 },
-  LIEU: { poidsMo: MODELE_3D_MAX_MO, triangles: 100_000, texturePx: 2048, sonMo: 2 },
+  LIEU: { poidsMo: MODELE_3D_MAX_MO, triangles: 200_000, texturePx: 2048, sonMo: 2 },
 } as const
 
 export const FORMATS_ACCEPTES = ['glb', 'mp3', 'm4a', 'aac', 'png', 'jpg', 'jpeg'] as const

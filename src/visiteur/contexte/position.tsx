@@ -1,21 +1,44 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coordonnees } from '../../commun/geo'
+import { fusionner, type PositionFiltree } from './filtrePosition'
 
 // Position du visiteur : demandée juste avant usage (BF-04), suivie avec watchPosition,
 // jamais envoyée ni enregistrée (BNF-09). Une position simulée sert aux démonstrations.
 
 export type EtatPosition = 'inconnu' | 'demande' | 'accorde' | 'refuse' | 'indisponible'
 
-/** En dessous de cette précision (m), toute nouvelle mesure est acceptée (le visiteur se déplace). */
-const PRECISION_SUFFISANTE_M = 25
-/** Une mesure moins précise n'est acceptée qu'une fois la bonne mesure plus vieille que ce délai. */
-const DUREE_VALIDITE_MS = 20_000
+/** Dernière mesure brute du GPS (non lissée), pour la réalité augmentée. */
+export interface MesureGps {
+  coords: Coordonnees
+  /** Précision annoncée par le téléphone (m, rayon à 68 %). */
+  precisionM: number
+  /** Instant de réception (horloge de performance.now()) : associe la mesure à la pose de la caméra. */
+  instant: number
+}
+
+// Les mesures sont fusionnées par un filtre de Kalman (filtrePosition.ts) : point stable et précis.
+
+/**
+ * Position « approximative » d'Android (autorisation sans « position exacte ») : précision de l'ordre du
+ * kilomètre, position volontairement décalée. Signalée si aucune mesure n'est meilleure que ce seuil…
+ */
+const SEUIL_APPROXIMATIF_M = 300
+/** … pendant ce délai après la première mesure. */
+const DELAI_APPROXIMATIF_MS = 20_000
 
 interface ContextePosition {
   etat: EtatPosition
   coords: Coordonnees | null
   /** Précision de la position en mètres (rayon à 68 %), utile au placement GPS en réalité augmentée. */
   precisionM: number | null
+  /**
+   * Dernière mesure brute du GPS. La réalité augmentée l'utilise à la place de la position lissée : elle a
+   * son propre modèle de mouvement (le SLAM), et un lissage de plus retarderait la position quand le
+   * visiteur marche et sous-estimerait son erreur (mesures comptées plusieurs fois).
+   */
+  mesure: MesureGps | null
+  /** Le téléphone ne donne qu'une position approximative (réglage « position exacte » désactivé). */
+  approximative: boolean
   simulee: boolean
   /** Demande la position réelle (et quitte la position simulée de démonstration). */
   demander: () => void
@@ -28,32 +51,44 @@ export function FournisseurPosition({ children }: { children: ReactNode }) {
   const [etat, setEtat] = useState<EtatPosition>('inconnu')
   const [coords, setCoords] = useState<Coordonnees | null>(null)
   const [precisionM, setPrecisionM] = useState<number | null>(null)
+  const [mesure, setMesure] = useState<MesureGps | null>(null)
   const [simulee, setSimulee] = useState<Coordonnees | null>(null)
   const surveillance = useRef<number | null>(null)
   const dejaLocalise = useRef(false)
-  /** Dernière position retenue : sa précision et l'heure de la mesure. */
-  const retenue = useRef<{ precision: number; heure: number } | null>(null)
+  /** Position estimée par le filtre (degrés), sa variance (m²) et l'heure de la dernière mesure. */
+  const filtre = useRef<PositionFiltree | null>(null)
+  /** Meilleure précision reçue et heure de la première mesure (détection de la position approximative). */
+  const qualite = useRef<{ meilleure: number; premiere: number } | null>(null)
+  const [approximative, setApproximative] = useState(false)
 
   const arreter = useCallback(() => {
     if (surveillance.current !== null) navigator.geolocation.clearWatch(surveillance.current)
     surveillance.current = null
   }, [])
 
-  /**
-   * Une mesure moins précise ne remplace pas une bonne mesure récente : la position rapide (réseau, Wi-Fi,
-   * parfois à plusieurs centaines de mètres) arrivait après le GPS et déplaçait le visiteur sur la carte.
-   */
+  /** Nouvelle mesure, fusionnée avec la position estimée (filtre de Kalman). */
   const recevoir = useCallback((p: GeolocationPosition) => {
-    const precision = p.coords.accuracy
+    const precision = Math.max(1, p.coords.accuracy || 1)
     const heure = p.timestamp || Date.now()
-    const r = retenue.current
-    const moinsPrecise = !!r && precision > Math.max(r.precision * 1.5, PRECISION_SUFFISANTE_M)
-    if (moinsPrecise && heure - r.heure < DUREE_VALIDITE_MS) return
-    retenue.current = { precision, heure }
+    const f = fusionner(filtre.current, { latitude: p.coords.latitude, longitude: p.coords.longitude, precision, heure })
+    if (!f) return // mesure en cache, plus ancienne que la position estimée
+    filtre.current = f
+    // Position approximative d'Android : jamais mieux qu'une centaine de mètres.
+    if (!qualite.current)
+      // Vérifiée aussi sans nouvelle mesure (le téléphone n'en envoie guère quand le visiteur ne bouge pas).
+      window.setTimeout(() => setApproximative((qualite.current?.meilleure ?? 0) >= SEUIL_APPROXIMATIF_M), DELAI_APPROXIMATIF_MS)
+    const q = (qualite.current ??= { meilleure: precision, premiere: heure })
+    q.meilleure = Math.min(q.meilleure, precision)
+    setApproximative(q.meilleure >= SEUIL_APPROXIMATIF_M && heure - q.premiere >= DELAI_APPROXIMATIF_MS)
     dejaLocalise.current = true
     setEtat('accorde')
-    setCoords({ latitude: p.coords.latitude, longitude: p.coords.longitude })
-    setPrecisionM(precision)
+    setCoords({ latitude: f.latitude, longitude: f.longitude })
+    // Précision publiée : jamais meilleure que celle annoncée par le téléphone pour sa dernière mesure. Le
+    // filtre suppose des erreurs indépendantes d'une seconde à l'autre ; en ville, elles persistent une
+    // dizaine de secondes (façades) : sa variance annonçait ±5 m pour des mesures à ±10 m, et le halo de
+    // la carte restait caché jusqu'à ±21 m annoncés.
+    setPrecisionM(Math.max(Math.sqrt(f.variance), precision))
+    setMesure({ coords: { latitude: p.coords.latitude, longitude: p.coords.longitude }, precisionM: precision, instant: performance.now() })
   }, [])
 
   const demarrer = useCallback(() => {
@@ -120,11 +155,13 @@ export function FournisseurPosition({ children }: { children: ReactNode }) {
       etat: simulee ? 'accorde' : etat,
       coords: simulee ?? coords,
       precisionM: simulee ? 5 : precisionM,
+      mesure: simulee ? { coords: simulee, precisionM: 5, instant: 0 } : mesure,
+      approximative: !simulee && approximative,
       simulee: !!simulee,
       demander,
       simuler: setSimulee,
     }),
-    [etat, coords, precisionM, simulee, demander],
+    [etat, coords, precisionM, mesure, approximative, simulee, demander],
   )
 
   return <Contexte.Provider value={valeur}>{children}</Contexte.Provider>

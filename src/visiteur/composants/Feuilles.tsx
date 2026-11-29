@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { LANGUES, useLangue, type CleTexte } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
+import { Logo } from '../../commun/Logo'
 import { useAffichesDiffusees, useDonneesPubliques } from '../donneesPubliques'
 import { animationsDuLieu, lieuxVisibles } from '../utils'
 import { usePosition } from '../contexte/position'
@@ -152,11 +153,7 @@ export function FeuilleMenu({ ouverte, onFermer }: { ouverte: boolean; onFermer:
     <>
       <CoucheModale ouverte={ouverte} onFermer={onFermer} etiquette={t('menu.titre')}>
         <EnteteFeuille
-          surtitre={
-            <span className="marque-mini" aria-hidden="true">
-              M
-            </span>
-          }
+          surtitre={<Logo forme="carre" variante="couleur" hauteur={44} decoratif className="logo-menu" />}
           titre={t('menu.titre')}
           onFermer={onFermer}
           libelleFermer={t('commun.fermer')}

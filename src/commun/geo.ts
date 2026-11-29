@@ -16,6 +16,40 @@ export function distanceM(a: Coordonnees, b: Coordonnees): number {
   return 2 * R * Math.asin(Math.sqrt(h))
 }
 
+/** Marge maximale (m) ajoutée au rayon d'un lieu pour l'imprécision du GPS. */
+const MARGE_ZONE_MAX_M = 30
+
+/**
+ * Marge ajoutée au rayon d'un lieu : la précision annoncée par le GPS, au plus 30 m et la moitié du rayon.
+ * Un visiteur au bord de la zone n'en est plus exclu par une erreur de quelques mètres du GPS.
+ */
+export function margeZoneM(rayonM: number, precisionM?: number | null): number {
+  return Math.max(0, Math.min(precisionM ?? 0, MARGE_ZONE_MAX_M, rayonM / 2))
+}
+
+/**
+ * Le visiteur est dans la zone du spectacle : à moins du rayon du lieu (marge GPS comprise). C'est la
+ * seule condition pour faire apparaître l'animation : aucune distance précise au point du spectacle.
+ */
+export function dansZone(position: Coordonnees | null | undefined, lieu: Coordonnees & { rayonM: number }, precisionM?: number | null): boolean {
+  return !!position && distanceM(position, lieu) <= lieu.rayonM + margeZoneM(lieu.rayonM, precisionM)
+}
+
+/**
+ * Distance (m) au-delà du rayon du lieu dans laquelle le visiteur peut déclarer « Je suis déjà sur place ».
+ * Au pied des bâtiments, le GPS d'un téléphone se trompe souvent de 30 à 80 m (signal renvoyé par les
+ * façades, première position tirée du Wi-Fi), même quand il annonce une bonne précision.
+ */
+export const TOLERANCE_SUR_PLACE_M = 100
+
+/**
+ * Le visiteur est près du lieu sans être dans sa zone : il peut déclarer être sur place. Le spectacle
+ * apparaissant de toute façon devant lui, le GPS ne sert plus qu'à vérifier qu'il est dans le quartier.
+ */
+export function aProximite(position: Coordonnees | null | undefined, lieu: Coordonnees & { rayonM: number }): boolean {
+  return !!position && distanceM(position, lieu) <= lieu.rayonM + TOLERANCE_SUR_PLACE_M
+}
+
 /** Cap de `a` vers `b` en degrés (0 = nord, 90 = est), sur le grand cercle. */
 export function capVers(a: Coordonnees, b: Coordonnees): number {
   const rad = (d: number) => (d * Math.PI) / 180

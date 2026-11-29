@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { distanceM, formaterDistance, minutesAPied } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
+import { Logo } from '../../commun/Logo'
 import { positionAffiche, useAffichesDiffusees, type AfficheDiffusee } from '../donneesPubliques'
 import { BoutonLangue } from '../composants/Feuilles'
 import { NavBas } from '../composants/NavBas'
@@ -11,8 +12,10 @@ import { lienNavigation } from '../services/itineraire'
 
 /**
  * « Les affiches animées » : toutes les affiches diffusées en ce moment, avec ce qu'il faut pour les
- * trouver (emplacement, adresse, distance), le monument vers lequel elles invitent et leur fin de
- * diffusion. Le visiteur sait ainsi quelles expériences existent et où les vivre.
+ * trouver (emplacement, adresse, distance) et leur fin de diffusion. Les trois étapes, en icônes, disent
+ * comment faire : l'affiche se scanne dehors, avec l'appareil photo du téléphone (plus de scanner
+ * d'affiches dans l'application). Retours : page trop chargée, surtitre et texte d'introduction inutiles,
+ * « Vous invite à découvrir » en double avec le titre de la carte.
  */
 export default function PageAffichesVille() {
   const { t, date } = useLangue()
@@ -51,15 +54,6 @@ export default function PageAffichesVille() {
               </span>
             )}
           </p>
-          {a.lieu && (
-            <p className="info-affiche-ville">
-              <Icone nom="etoile" taille={16} />
-              <span>
-                <small>{t('affiches.invite')}</small>
-                <strong>{a.lieu.nom}</strong>
-              </span>
-            </p>
-          )}
           <p className="info-affiche-ville discret">
             <Icone nom="calendrier" taille={16} />
             <span>
@@ -91,15 +85,11 @@ export default function PageAffichesVille() {
   return (
     <div className="page page-defilante page-affiches-ville">
       <div className="entete-mobile">
-        <span className="marque-mini" aria-hidden="true">
-          M
-        </span>
+        <Logo forme="rectangle" variante="clair" hauteur={34} />
         <BoutonLangue />
       </div>
       <main>
-        <p className="eyebrow">{t('affiches.surtitre')}</p>
         <h1>{t('affiches.titre')}</h1>
-        <p className="intro-page">{t('affiches.intro')}</p>
         <ol className="parcours-affiche" aria-label={t('affiches.commentFaire')}>
           <li>
             <span>
@@ -109,7 +99,7 @@ export default function PageAffichesVille() {
           </li>
           <li>
             <span>
-              <Icone nom="qr" taille={20} />
+              <Icone nom="appareil" taille={20} />
             </span>
             {t('affiches.etape2')}
           </li>
@@ -120,9 +110,6 @@ export default function PageAffichesVille() {
             {t('affiches.etape3')}
           </li>
         </ol>
-        <button type="button" className="btn btn-primaire btn-bloc btn-scan-affiches" onClick={() => navigate('/scanner')}>
-          <Icone nom="scan" taille={20} /> {t('affiches.scanner')}
-        </button>
 
         <div className="tete-liste-affiches">
           <h2 className="sous-titre-section">{affiches.length > 1 ? t('affiches.compteN', { n: affiches.length }) : affiches.length === 1 ? t('affiches.compte1') : t('affiches.titreListe')}</h2>

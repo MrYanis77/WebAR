@@ -1,6 +1,7 @@
 // Contenu 3D des animations, en Three.js : chargement du modèle GLB, lecture des animations intégrées
-// et calcul de la pose dans l'espace (devant ou au-dessus de l'affiche,
-// devant le visiteur ; la pose à une position GPS est calculée par ra/ancrageGps.ts). Utilisé avec le moteur 8th Wall et dans l'aperçu simulé.
+// et calcul de la pose dans l'espace (devant ou au-dessus de l'affiche, devant le visiteur, ou cadré en
+// entier devant lui pour un spectacle déclenché dans sa zone). Utilisé avec les moteurs de RA (8th Wall,
+// WebXR) et dans l'aperçu simulé.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
@@ -32,27 +33,82 @@ export async function chargerGlb(url: string, renderer: THREE.WebGLRenderer): Pr
 export interface Eclairage {
   /** Intensité relative (réglage « luminosité » du modèle, 1 = normale). */
   regler(luminosite: number): void
+  /**
+   * Ombre portée (option `ombres`) : le soleil et un sol invisible qui ne montre que l'ombre suivent le
+   * modèle. `base` : socle du modèle, `taille` : sa plus grande dimension, `solY` : hauteur du sol réel.
+   */
+  suivre(base: THREE.Vector3, taille: number, solY: number): void
+  /** Plus d'ombre (modèle caché). */
+  masquerOmbre(): void
   liberer(): void
 }
 
 const INTENSITE_SOLEIL = 1.4
+/** Direction d'où vient le soleil (haut, légèrement de côté) : ombre courte et lisible au pied du modèle. */
+const DIRECTION_SOLEIL = new THREE.Vector3(1, 3, 2).normalize()
 
-/** Éclairage de la scène : une seule lumière et un environnement neutre (matériaux PBR), sans ombres (section 9.2). */
-export function eclairer(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Eclairage {
+/**
+ * Éclairage de la scène : une seule lumière et un environnement neutre (matériaux PBR). Avec `ombres`
+ * (réalité augmentée), le modèle projette son ombre sur le sol réel : il paraît posé dans le décor
+ * au lieu de flotter devant l'image (retours : « pas d'effet de perspective »).
+ */
+export function eclairer(scene: THREE.Scene, renderer: THREE.WebGLRenderer, { ombres = false }: { ombres?: boolean } = {}): Eclairage {
   const pmrem = new THREE.PMREMGenerator(renderer)
   const environnement = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
   pmrem.dispose()
   scene.environment = environnement
   const soleil = new THREE.DirectionalLight(0xffffff, INTENSITE_SOLEIL)
-  soleil.position.set(1, 3, 2)
+  soleil.position.copy(DIRECTION_SOLEIL)
   scene.add(soleil)
+  let sol: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial> | null = null
+  if (ombres) {
+    renderer.shadowMap.enabled = true
+    // PCFSoftShadowMap est dépréciée depuis three r183 (remplacée d'office par PCFShadowMap, avec un avertissement).
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    soleil.castShadow = true
+    soleil.shadow.mapSize.set(1024, 1024)
+    soleil.shadow.bias = -0.0005
+    soleil.shadow.normalBias = 0.02
+    scene.add(soleil.target)
+    // Sol transparent : seule l'ombre du modèle s'y dessine, par-dessus l'image de la caméra.
+    sol = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.35 }))
+    sol.rotation.x = -Math.PI / 2
+    sol.receiveShadow = true
+    sol.visible = false
+    scene.add(sol)
+  }
   return {
     regler(luminosite) {
       soleil.intensity = INTENSITE_SOLEIL * luminosite
       scene.environmentIntensity = luminosite
     },
+    suivre(base, taille, solY) {
+      if (!sol) return
+      const hauteur = Math.max(0, base.y - solY)
+      const portee = Math.max(2, taille * 2 + hauteur * 0.8)
+      sol.visible = true
+      sol.position.set(base.x, solY + 0.01, base.z)
+      sol.scale.set(portee * 2, portee * 2, 1)
+      soleil.target.position.set(base.x, solY, base.z)
+      soleil.position.set(base.x, solY, base.z).addScaledVector(DIRECTION_SOLEIL, taille * 3 + hauteur + 5)
+      const camera = soleil.shadow.camera
+      camera.left = camera.bottom = -portee
+      camera.right = camera.top = portee
+      camera.near = 0.1
+      camera.far = taille * 6 + hauteur * 2 + 20
+      camera.updateProjectionMatrix()
+    },
+    masquerOmbre() {
+      if (sol) sol.visible = false
+    },
     liberer() {
-      scene.remove(soleil)
+      scene.remove(soleil, soleil.target)
+      if (sol) {
+        scene.remove(sol)
+        sol.geometry.dispose()
+        sol.material.dispose()
+      }
+      soleil.shadow.map?.dispose()
       if (scene.environment === environnement) scene.environment = null
       environnement.dispose()
     },
@@ -168,6 +224,29 @@ export class ModeleAnime {
     this.apparition.scale.setScalar(e)
     this.racine.updateMatrixWorld(true)
     return boite
+  }
+
+  /**
+   * Boîte englobante du modèle dans le repère de `racine`, à l'échelle 1 (réglages de l'atelier compris,
+   * sans la pose ni l'effet d'apparition) : cadrage du spectacle devant le visiteur (poseCadree).
+   */
+  boiteUnite(): THREE.Box3 {
+    const { position, quaternion, scale } = this.racine
+    const sauvegarde = { position: position.clone(), quaternion: quaternion.clone(), echelle: scale.x, apparition: this.apparition.scale.x }
+    position.set(0, 0, 0)
+    quaternion.identity()
+    scale.setScalar(1)
+    this.apparition.scale.setScalar(1)
+    this.racine.updateMatrixWorld(true)
+    const boite = new THREE.Box3().setFromObject(this.orientation)
+    if (this.racine.parent) boite.applyMatrix4(new THREE.Matrix4().copy(this.racine.parent.matrixWorld).invert())
+    position.copy(sauvegarde.position)
+    quaternion.copy(sauvegarde.quaternion)
+    scale.setScalar(sauvegarde.echelle)
+    this.apparition.scale.setScalar(sauvegarde.apparition)
+    this.racine.updateMatrixWorld(true)
+    // Modèle sans géométrie mesurable : cube d'une unité posé au sol.
+    return boite.isEmpty() ? BOITE_UNITE.clone() : boite
   }
 
   /**
@@ -322,13 +401,81 @@ function regardHorizontal(camera: THREE.Camera): THREE.Vector3 {
   return v.lengthSq() < 1e-6 ? new THREE.Vector3(0, 0, -1) : v.normalize()
 }
 
-/** Pose à 1,6 m devant le visiteur, à hauteur du regard (affiche non reconnue ou sans cible). */
+/** Hauteur de la caméra au-dessus du sol au démarrage du suivi (origine du repère SLAM, voir SceneRA). */
+const HAUTEUR_REGARD_M = 1.6
+
+/**
+ * Pose devant le visiteur, posée au sol comme un objet réel (et non plus à hauteur des yeux, collée à
+ * l'écran) : assez loin pour être vue en entier, elle grandit ou rapetisse quand il s'approche ou
+ * recule, et il peut en faire le tour (affiche non reconnue, aperçu hors du lieu).
+ */
 export function poseDevant(camera: THREE.Camera, taille = 1): Pose {
   const regard = regardHorizontal(camera)
-  const position = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(regard, 1.6)
-  position.y -= taille * 0.75
+  const position = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(regard, Math.max(1.8, taille * 1.5))
+  position.y -= HAUTEUR_REGARD_M
   return { position, rotation: debout(regard.clone().negate()), taille }
 }
+
+/** Champ de vue réellement visible à l'écran : demi-angles vertical et horizontal, en degrés. */
+export interface ChampVue {
+  demiV: number
+  demiH: number
+}
+
+/** Champ d'un objectif de téléphone tenu en portrait, quand la caméra ne l'indique pas encore. */
+export const CHAMP_PAR_DEFAUT: ChampVue = { demiV: 30, demiH: 23 }
+
+/** Part du champ que le spectacle occupe au plus : il reste entier à l'image, avec une marge. */
+const PART_CHAMP_CADRAGE = 0.8
+/** Distance minimale (m) entre le visiteur et la face avant du spectacle. */
+const DISTANCE_CADRAGE_MIN_M = 2.5
+/**
+ * Un spectacle réglé en hauteur s'éloigne au plus de moitié en plus que posé au sol ; au-delà, son socle
+ * est abaissé pour qu'il reste entier à l'image (et pas minuscule au loin).
+ */
+const ELOIGNEMENT_HAUTEUR_MAX = 1.5
+
+/**
+ * Pose d'un spectacle déclenché dans la zone du lieu : droit devant le visiteur (direction où il regarde),
+ * debout, face à lui, socle à `hauteurM` au-dessus du sol, à la distance où il tient en entier dans le
+ * champ de la caméra. Aucune position GPS ni boussole : il apparaît toujours à l'image, puis le suivi de
+ * l'environnement (SLAM) le garde à sa place dans le décor quand le visiteur bouge.
+ * `boite` : boîte du modèle à l'échelle 1 (ModeleAnime.boiteUnite), un cube d'une unité s'il n'est pas chargé.
+ */
+export function poseCadree(
+  camera: { position: THREE.Vector3; regard: THREE.Vector3 },
+  champ: ChampVue,
+  boite: THREE.Box3,
+  { tailleM, hauteurM = 0, solY = camera.position.y - HAUTEUR_REGARD_M }: { tailleM: number; hauteurM?: number; solY?: number },
+): Pose & { solY: number } {
+  const rad = Math.PI / 180
+  const tV = Math.tan(Math.max(5, champ.demiV) * rad) * PART_CHAMP_CADRAGE
+  const tH = Math.tan(Math.max(5, champ.demiH) * rad) * PART_CHAMP_CADRAGE
+  const s = Math.max(0.01, tailleM)
+  const demiLargeur = Math.max(Math.abs(boite.min.x), Math.abs(boite.max.x)) * s
+  const demiProfondeur = Math.max(Math.abs(boite.min.z), Math.abs(boite.max.z)) * s
+  const [bas, haut] = [boite.min.y * s, boite.max.y * s]
+  const yCamera = camera.position.y - solY
+  // Distance de la face avant à laquelle le spectacle, socle à `h` du sol, tient entier dans le champ
+  // (caméra tenue à l'horizontale) : largeur, sommet et bas du modèle.
+  const distance = (h: number) => Math.max(DISTANCE_CADRAGE_MIN_M, demiLargeur / tH, (h + haut - yCamera) / tV, (yCamera - h - bas) / tV)
+  const auSol = distance(0)
+  let hauteur = Math.max(0, hauteurM)
+  let avant = distance(hauteur)
+  if (avant > auSol * ELOIGNEMENT_HAUTEUR_MAX) {
+    avant = auSol * ELOIGNEMENT_HAUTEUR_MAX
+    hauteur = Math.max(0, Math.min(hauteur, avant * tV + yCamera - haut))
+  }
+  const regard = camera.regard.clone().setY(0)
+  if (regard.lengthSq() < 1e-6) regard.set(0, 0, -1)
+  regard.normalize()
+  const position = camera.position.clone().addScaledVector(regard, avant + demiProfondeur)
+  position.y = solY + hauteur
+  return { position, rotation: debout(regard.clone().negate()), taille: s, solY }
+}
+
+/** Boîte d'un cube d'une unité posé au sol : cadrage prudent tant que le modèle n'est pas chargé. */
+export const BOITE_UNITE = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
 
 /** Applique une pose, d'un coup ou en douceur (recalage sur la cible, sans à-coup). */
 export function appliquerPose(objet: THREE.Object3D, pose: Pose, lissage = 1) {

@@ -1,5 +1,5 @@
-// Sous-menu Monuments › Animations 3D : toutes les animations placées sur les monuments, avec leurs dates
-// de diffusion. Une animation de monument se voit en réalité augmentée, sur place, dans le rayon du monument.
+// Sous-menu Spectacles › Animations 3D : toutes les animations placées sur les lieux des spectacles, avec leurs dates
+// de diffusion. Une animation de spectacle se voit en réalité augmentée, sur place, dans le rayon du lieu.
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Icone } from '../../commun/Icone'
@@ -31,19 +31,19 @@ export default function PageAnimationsMonuments() {
   const toutes = etat.animations.filter((a) => a.type === 'LIEU' && (!lieuFiltre || a.lieuId === lieuFiltre))
   const liste = toutes.filter((a) => filtre === 'toutes' || etatAnimation(a).cle === filtre).sort((a, b) => b.debut.localeCompare(a.debut))
   const compte = (f: Filtre) => toutes.filter((a) => etatAnimation(a).cle === f).length
-  const ouvrir = (lieuId: string, animationId: string) => navigate(`/backoffice/lieux/${lieuId}`, { state: { etape: 3, animationId } })
+  const ouvrir = (lieuId: string, animationId: string) => navigate(`/backoffice/lieux/${lieuId}`, { state: { etape: 4, animationId } })
 
   return (
     <>
       <EnTetePage
-        titre="Animations 3D des monuments"
-        description="Chaque animation est rattachée à un monument : le visiteur la voit en réalité augmentée quand il est sur place, entre la date de sortie et la date de fin."
+        titre="Animations 3D des spectacles"
+        description="Chaque animation est rattachée à un spectacle : le visiteur la voit en réalité augmentée quand il est sur place, entre la date de sortie et la date de fin."
         actions={
           etat.lieux.length > 0 && (
             <div className="ajout-animation">
               <label className="select-compact">
                 <Icone nom="pin" taille={15} />
-                <select value={lieuNouvelle} onChange={(e) => setLieuNouvelle(e.target.value)} aria-label="Monument de la nouvelle animation">
+                <select value={lieuNouvelle} onChange={(e) => setLieuNouvelle(e.target.value)} aria-label="Spectacle de la nouvelle animation">
                   {etat.lieux.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.nom}
@@ -73,8 +73,8 @@ export default function PageAnimationsMonuments() {
           />
           <label className="select-compact">
             <Icone nom="filtre" taille={15} />
-            <select value={lieuFiltre} onChange={(e) => setParams(e.target.value ? { lieu: e.target.value } : {})} aria-label="Filtrer par monument">
-              <option value="">Tous les monuments</option>
+            <select value={lieuFiltre} onChange={(e) => setParams(e.target.value ? { lieu: e.target.value } : {})} aria-label="Filtrer par spectacle">
+              <option value="">Tous les spectacles</option>
               {etat.lieux.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.nom}
@@ -85,14 +85,14 @@ export default function PageAnimationsMonuments() {
         </div>
 
         {liste.length === 0 ? (
-          <Vide icone="cube" titre="Aucune animation" texte="Choisissez un monument puis « Ajouter une animation » pour placer un modèle 3D autour du bâtiment." />
+          <Vide icone="cube" titre="Aucune animation" texte="Choisissez un spectacle puis « Ajouter une animation » pour placer un modèle 3D autour du bâtiment." />
         ) : (
           <div className="table-defilante">
             <table className="table table-animations">
               <thead>
                 <tr>
                   <th>Animation</th>
-                  <th>Monument</th>
+                  <th>Spectacle</th>
                   <th>Diffusion</th>
                   <th>État</th>
                   <th>Activée</th>
@@ -153,7 +153,7 @@ export default function PageAnimationsMonuments() {
       </div>
       <DialogueSuppression
         cible={aSupprimer?.titre ?? null}
-        description="L’animation ne sera plus visible au monument. Une animation encore utilisée par une affiche ne peut pas être supprimée. La suppression reste inscrite au journal."
+        description="L’animation ne sera plus visible sur le lieu du spectacle. Une animation encore utilisée par une affiche ne peut pas être supprimée. La suppression reste inscrite au journal."
         onFermer={() => setASupprimer(null)}
         onConfirmer={async () => {
           const r = await supprimerAnimation(aSupprimer!.id)

@@ -74,7 +74,7 @@ export function PageZones() {
           <Icone nom="info" taille={16} />
           <span>
             Une <strong>zone d’affichage</strong> sert uniquement aux <strong>affiches</strong>. Pour faire apparaître une animation 3D autour d’un bâtiment, créez un{' '}
-            <Link to="/backoffice/lieux">monument</Link>.
+            <Link to="/backoffice/lieux">spectacle</Link>.
           </span>
         </p>
         <OngletZones etat={etat} toast={toast} onEditer={setZone} />

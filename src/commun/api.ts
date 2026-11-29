@@ -27,10 +27,20 @@ export const clientRequetes = new QueryClient({
 
 let jetonCsrf: string | null = null
 
+/**
+ * Réponse qui ne vient pas de l'API : page HTML du site renvoyée par le serveur web (API arrêtée, ou
+ * serveur qui ne relaie pas /api vers Node.js). Sans ce contrôle, la page serait lue comme des données.
+ */
+const API_INJOIGNABLE = 'Service momentanément indisponible : le serveur de données ne répond pas.'
+const pageHtml = (r: Response) => (r.headers.get('Content-Type') ?? '').includes('text/html')
+
 async function obtenirJeton(forcer = false): Promise<string> {
   if (jetonCsrf && !forcer) return jetonCsrf
   const r = await fetch(`${BASE_API}/auth/csrf`, { credentials: 'same-origin' })
-  jetonCsrf = ((await r.json()) as { jeton: string }).jeton
+  if (!r.ok || pageHtml(r)) throw new ErreurApi(r.ok ? 503 : r.status, API_INJOIGNABLE)
+  const jeton = ((await r.json().catch(() => null)) as { jeton?: unknown } | null)?.jeton
+  if (typeof jeton !== 'string') throw new ErreurApi(503, API_INJOIGNABLE)
+  jetonCsrf = jeton
   return jetonCsrf
 }
 
@@ -68,15 +78,23 @@ export async function appelApi<T = unknown>(chemin: string, options: { methode?:
       body: options.formulaire ?? (options.corps !== undefined ? JSON.stringify(options.corps) : undefined),
     })
   }
-  let r = await envoyer()
-  if (r.status === 403 && modifie && !options.publique) {
-    const corps = await r.clone().json().catch(() => ({}) as { erreur?: string })
-    if (/csrf/i.test(corps.erreur ?? '')) r = await envoyer(true)
+  let r: Response
+  try {
+    r = await envoyer()
+    if (r.status === 403 && modifie && !options.publique) {
+      const corps = await r.clone().json().catch(() => ({}) as { erreur?: string })
+      if (/csrf/i.test(corps.erreur ?? '')) r = await envoyer(true)
+    }
+  } catch (e) {
+    if (e instanceof ErreurApi) throw e
+    throw new ErreurApi(0, 'Connexion au serveur impossible.')
   }
+  if (pageHtml(r)) throw new ErreurApi(r.ok ? 503 : r.status, API_INJOIGNABLE)
   if (!r.ok) throw await lireErreur(r)
   if (r.status === 204) return undefined as T
   const type = r.headers.get('Content-Type') ?? ''
-  return (type.includes('application/json') ? r.json() : r.blob()) as Promise<T>
+  if (type.includes('application/json')) return r.json().catch(() => Promise.reject(new ErreurApi(502, API_INJOIGNABLE))) as Promise<T>
+  return r.blob() as Promise<T>
 }
 
 /** Envoi d'un fichier (multipart) avec suivi de la progression. */
@@ -92,9 +110,10 @@ export function envoyerFichier<T>(chemin: string, formulaire: FormData, progress
         xhr.onload = () => {
           let corps: { erreur?: string } = {}
           try {
-            corps = JSON.parse(xhr.responseText)
+            if (xhr.responseText) corps = JSON.parse(xhr.responseText)
           } catch {
-            /* ignoré */
+            // Pas du JSON (page HTML du serveur web) : la réponse ne vient pas de l'API.
+            return ko(new ErreurApi(xhr.status >= 400 ? xhr.status : 503, API_INJOIGNABLE))
           }
           if (xhr.status >= 200 && xhr.status < 300) ok(corps as T)
           else ko(new ErreurApi(xhr.status, corps.erreur ?? `Erreur ${xhr.status}`))

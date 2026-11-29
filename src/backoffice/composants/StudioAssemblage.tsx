@@ -37,7 +37,7 @@ export default function StudioAssemblage({
   onFermer: () => void
   onCree: (f: Fichier, remplace: boolean) => void
   /**
-   * Ouvert par « + Ajouter un modèle » dans le studio d'une affiche ou d'un monument : le modèle de
+   * Ouvert par « + Ajouter un modèle » dans l'atelier d'une affiche ou d'un spectacle : le modèle de
    * l'animation est déjà posé, on lui ajoute des modèles ; la validation crée toujours un nouveau modèle.
    */
   scene?: { usage: 'AFFICHE' | 'LIEU' }
@@ -483,7 +483,7 @@ export default function StudioAssemblage({
                 <span className="etiquette">Usage</span>
                 <select value={usage} onChange={(ev) => setUsage(ev.target.value as 'AFFICHE' | 'LIEU')} disabled={!agent}>
                   <option value="AFFICHE">Animation d’affiche (30 000 triangles max.)</option>
-                  <option value="LIEU">Animation de lieu (100 000 triangles max.)</option>
+                  <option value="LIEU">Animation de lieu (200 000 triangles max.)</option>
                 </select>
               </label>
             </details>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { objectifPrincipal } from '../ra/objectif'
 
 /** Le moteur 8th Wall exige iOS 16.4 au minimum (section 9.1) ; un iPad en mode bureau n'indique pas sa version. */
 export function iosCompatible(ua = navigator.userAgent): boolean {
@@ -44,7 +45,21 @@ export function useEnLigne() {
 
 export type EtatCamera = 'attente' | 'demande' | 'active' | 'refusee' | 'absente'
 
-/** Ouvre la caméra arrière (getUserMedia) au moment de viser, et la libère en quittant. */
+/**
+ * Champ le plus large de la caméra : certains téléphones démarrent avec un zoom matériel au-dessus de son
+ * minimum (image « zoomée » : retours). Il est ramené au minimum ; c'est ensuite au visiteur de zoomer.
+ */
+export function dezoomerCamera(piste: MediaStreamTrack | undefined) {
+  const capacites = piste?.getCapabilities?.() as (MediaTrackCapabilities & { zoom?: { min: number; max: number } }) | undefined
+  if (!piste || !capacites?.zoom || typeof capacites.zoom.min !== 'number') return
+  void piste.applyConstraints({ advanced: [{ zoom: capacites.zoom.min } as MediaTrackConstraintSet] }).catch(() => {})
+}
+
+/**
+ * Ouvre la caméra arrière (getUserMedia) au moment de viser, et la libère en quittant. L'image est
+ * demandée en 4:3, le format du capteur : un format 16:9 en recadre les côtés en portrait (champ plus
+ * étroit, image qui paraît zoomée).
+ */
 export function useCamera(actif: boolean) {
   const [etat, setEtat] = useState<EtatCamera>('attente')
   const [flux, setFlux] = useState<MediaStream | null>(null)
@@ -58,13 +73,19 @@ export function useCamera(actif: boolean) {
       return
     }
     setEtat('demande')
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
+    const format = { width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } }
+    const ouvrir = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video, audio: false })
+    // Objectif principal « 1× » (et non un téléobjectif ou objectif secondaire, image zoomée).
+    objectifPrincipal()
+      .then((objectif) =>
+        objectif ? ouvrir({ ...format, deviceId: { exact: objectif } }).catch(() => ouvrir({ ...format, facingMode: { ideal: 'environment' } })) : ouvrir({ ...format, facingMode: { ideal: 'environment' } }),
+      )
       .then((s) => {
         if (annule) {
           s.getTracks().forEach((t) => t.stop())
           return
         }
+        dezoomerCamera(s.getVideoTracks()[0])
         courant = s
         setFlux(s)
         setEtat('active')

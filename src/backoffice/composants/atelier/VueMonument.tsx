@@ -223,7 +223,7 @@ export function VueMonument({
 
   return (
     <div className="vue-atelier vue-monument">
-      <div className="atelier-carte-fond" ref={conteneur} role="application" aria-label={`Carte du monument ${lieu.nom} avec le modèle 3D de l’animation`} />
+      <div className="atelier-carte-fond" ref={conteneur} role="application" aria-label={`Carte du spectacle ${lieu.nom} avec le modèle 3D de l’animation`} />
       <div className="atelier-outils-vue">
         {(['satellite', 'plan'] as const).map((f) => (
           <button key={f} type="button" className={fond === f ? 'actif' : ''} aria-pressed={fond === f} onClick={() => setFond(f)}>
@@ -237,12 +237,12 @@ export function VueMonument({
         <button type="button" onClick={() => vue(0)}>
           Dessus
         </button>
-        <button type="button" onClick={() => carte.current?.easeTo({ center: [lieu.longitude, lieu.latitude], zoom: 18, duration: 600 })} title="Centrer sur le point du monument">
+        <button type="button" onClick={() => carte.current?.easeTo({ center: [lieu.longitude, lieu.latitude], zoom: 18, duration: 600 })} title="Centrer sur le point du spectacle">
           <Icone nom="viseur" taille={14} />
         </button>
       </div>
       <div className="atelier-dimensions" aria-live="polite">
-        <strong>{ecart < 1 ? 'Sur le point du monument' : `À ${metres(ecart)} du point du monument`}</strong>
+        <strong>{ecart < 1 ? 'Sur le point du spectacle' : `À ${metres(ecart)} du point du spectacle`}</strong>
         <span>
           {metres(placement.tailleM)} · socle à {metres(placement.hauteurM)} du sol
         </span>
@@ -257,7 +257,7 @@ export function VueMonument({
             </>
           ) : (
             <>
-              <Icone nom="cube" taille={14} /> Choisissez un modèle 3D pour le voir au monument.
+              <Icone nom="cube" taille={14} /> Choisissez un modèle 3D pour le voir sur la carte.
             </>
           )}
         </p>

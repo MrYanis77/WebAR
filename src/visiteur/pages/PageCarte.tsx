@@ -1,19 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { distanceM, formaterDistance, minutesAPied, type Coordonnees } from '../../commun/geo'
+import { aProximite, dansZone as estDansZone, distanceM, formaterDistance, minutesAPied, type Coordonnees } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
 import { positionAffiche, useAffichePublique, useAffichesDiffusees, useDonneesPubliques } from '../donneesPubliques'
 import type { Lieu } from '../../commun/types'
 import type { CentrageCarte, RepereAffiche } from '../composants/CarteLieux'
 import { CoucheModale } from '../composants/Couche'
-import { BoutonLangue, FeuilleMenu } from '../composants/Feuilles'
+import { BoutonLangue } from '../composants/Feuilles'
 import { MessageErreur } from '../composants/MessageErreur'
 import { NavBas } from '../composants/NavBas'
 import { usePosition } from '../contexte/position'
 import { calculerItineraire, distanceRestante, lienNavigation, type EtapeItineraire, type Itineraire, type ModeTrajet } from '../services/itineraire'
 import type { NomIcone } from '../../commun/Icone'
-import { animationsDuLieu, lieuxVisibles } from '../utils'
+import { animationsDuLieu, ETAT_SUR_PLACE, lieuxVisibles } from '../utils'
 
 // MapLibre est chargé à part pour garder un code initial léger.
 const CarteLieux = lazy(() => import('../composants/CarteLieux'))
@@ -75,7 +75,6 @@ export default function PageCarte() {
 
   const [selection, setSelection] = useState<string | null>(() => lieuParam ?? lieux[0]?.id ?? null)
   const [centrage, setCentrage] = useState<CentrageCarte | null>(null)
-  const [menu, setMenu] = useState(false)
   const [erreurPosition, setErreurPosition] = useState(false)
   const [attenteCentrage, setAttenteCentrage] = useState(false)
   const [repliee, setRepliee] = useState(false)
@@ -124,7 +123,9 @@ export default function PageCarte() {
   const lieu = lieux.find((l) => l.id === selection) ?? lieux[0]
   const { active, prochaines } = lieu ? animationsDuLieu(etat, lieu.id) : { active: undefined, prochaines: [] }
   const distance = lieu && position.coords ? distanceM(position.coords, lieu) : null
-  const dansZone = !!lieu && distance !== null && distance <= lieu.rayonM
+  const dansZone = !!lieu && estDansZone(position.coords, lieu, position.precisionM)
+  /** Hors de la zone mais près du lieu : le visiteur peut se déclarer sur place (GPS imprécis). */
+  const proche = !!lieu && !dansZone && aProximite(position.coords, lieu)
 
   // ---------------------------------------------------------------- itinéraire
 
@@ -194,8 +195,7 @@ export default function PageCarte() {
   }
 
   const lieuItin = itin ? lieux.find((l) => l.id === itin.lieuId) : undefined
-  const distanceItin = lieuItin && position.coords ? distanceM(position.coords, lieuItin) : null
-  const arrive = !!lieuItin && distanceItin !== null && distanceItin <= lieuItin.rayonM
+  const arrive = !!lieuItin && estDansZone(position.coords, lieuItin, position.precisionM)
   const activeItin = lieuItin ? animationsDuLieu(etat, lieuItin.id).active : undefined
   const resultat = itin?.statut === 'pret' ? itin.resultats[mode] : undefined
   // Progression le long du tracé : distance restante et écart au chemin prévu.
@@ -245,9 +245,106 @@ export default function PageCarte() {
 
   function choisir(id: string) {
     setSelection(id)
+    // Fiche cachée (glissée vers le bas) ou fiche d'affiche ouverte : celle du spectacle remonte à sa place.
+    if (ficheFermee || afficheChoisie) setSens('remontee')
     setFicheFermee(false)
+    setAfficheChoisie(null)
     const l = lieux.find((x) => x.id === id)
     if (l && !itin) centrerSur(l)
+  }
+
+  // ------------------------------------------------------------ fiches qui défilent (glisser, flèches, points)
+  // Les points laissaient croire à un carrousel qui ne glissait pas (retours) : la fiche suit maintenant le
+  // geste, les flèches du clavier et les boutons ‹ ›.
+  // Glissé vers le bas (retours) : la fiche suit le pouce, puis sort par le bas et laisse toute la carte
+  // visible, sans rien laisser à l'écran ; un repère touché la fait remonter.
+  const indexLieu = lieu ? lieux.findIndex((l) => l.id === lieu.id) : -1
+  const [sens, setSens] = useState<'suivant' | 'precedent' | 'remontee' | null>(null)
+  const geste = useRef<{ x: number; y: number; t: number; direction: 'horizontal' | 'vertical' | null } | null>(null)
+  const gesteFait = useRef(false)
+  const fiche = useRef<HTMLElement>(null)
+  function voisin(delta: 1 | -1) {
+    if (lieux.length < 2 || indexLieu < 0) return
+    setSens(delta > 0 ? 'suivant' : 'precedent')
+    choisir(lieux[(indexLieu + delta + lieux.length) % lieux.length].id)
+  }
+  /** Position de la fiche pendant le glissé (style direct : pas de rendu React à chaque mouvement). */
+  function placerFiche(dy: number | null, transition?: string) {
+    const el = fiche.current
+    if (!el) return
+    el.style.transition = transition ?? 'none'
+    el.style.transform = dy === null ? '' : `translateY(${dy}px)`
+  }
+  /** La fiche sort par le bas, puis elle est retirée (la carte reprend toute la place). */
+  function cacherFiche() {
+    const el = fiche.current
+    if (!el) {
+      setFicheFermee(true)
+      setAfficheChoisie(null)
+      return
+    }
+    placerFiche(el.offsetHeight + 120, 'transform 0.22s ease-in')
+    window.setTimeout(() => {
+      setFicheFermee(true)
+      setAfficheChoisie(null)
+      setSens(null)
+    }, 200)
+  }
+  const gestesFiche = {
+    onPointerDown: (e: React.PointerEvent) => {
+      gesteFait.current = false
+      geste.current = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now(), direction: null } : null
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const g = geste.current
+      if (!g) return
+      const [dx, dy] = [e.clientX - g.x, e.clientY - g.y]
+      // Le sens du geste se décide après quelques pixels : vertical (cacher) ou horizontal (lieu voisin).
+      if (!g.direction) {
+        if (Math.hypot(dx, dy) < 8) return
+        g.direction = Math.abs(dy) > Math.abs(dx) ? 'vertical' : 'horizontal'
+        // La fiche garde le pointeur même si le pouce en sort (le clic des boutons n'est plus attendu).
+        if (g.direction === 'vertical') {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          } catch {
+            /* pointeur déjà relâché : le geste se termine normalement */
+          }
+        }
+      }
+      // Vers le bas, la fiche suit le pouce ; vers le haut, elle résiste à peine.
+      if (g.direction === 'vertical') placerFiche(dy > 0 ? dy : dy / 6)
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const g = geste.current
+      geste.current = null
+      if (!g?.direction) return
+      const [dx, dy] = [e.clientX - g.x, e.clientY - g.y]
+      gesteFait.current = true
+      if (g.direction === 'vertical') {
+        // Assez loin, ou un petit coup rapide vers le bas : la fiche disparaît ; sinon elle revient.
+        const vitesse = dy / Math.max(1, performance.now() - g.t)
+        if (dy > 70 || (dy > 24 && vitesse > 0.5)) cacherFiche()
+        else placerFiche(null, 'transform 0.2s ease-out')
+        return
+      }
+      if (!afficheChoisie && lieux.length > 1 && Math.abs(dx) >= 45 && Math.abs(dx) >= Math.abs(dy) * 1.3) voisin(dx < 0 ? 1 : -1)
+    },
+    onPointerCancel: () => {
+      if (geste.current?.direction === 'vertical') placerFiche(null, 'transform 0.2s ease-out')
+      geste.current = null
+    },
+    // Un glissé commencé sur un bouton ne le déclenche pas.
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!gesteFait.current) return
+      gesteFait.current = false
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'ArrowRight') voisin(1)
+      else if (e.key === 'ArrowLeft') voisin(-1)
+    },
   }
 
   const margeBas = large ? 30 : itin ? 380 : ficheFermee ? 140 : repliee ? 220 : 290
@@ -268,7 +365,11 @@ export default function PageCarte() {
           marges={{ haut: 110, bas: margeBas, gauche: large ? 480 : 20 }}
           affiches={reperes}
           afficheChoisie={afficheChoisie}
-          onAffiche={(code) => setAfficheChoisie(code === afficheChoisie ? null : code)}
+          onAffiche={(code) => {
+            // Une seule fiche à la fois : celle de l'affiche remplace celle du spectacle, en bas.
+            setSens('remontee')
+            setAfficheChoisie(code === afficheChoisie ? null : code)
+          }}
         />
       </Suspense>
 
@@ -277,37 +378,11 @@ export default function PageCarte() {
           <p className="eyebrow">{t('carte.ville')}</p>
           <h1>{t('carte.titre')}</h1>
         </div>
+        {/* Le bouton « i » ouvrait le même menu que « Plus » (barre du bas) : retiré (retours). */}
         <div className="carte-entete-actions">
           <BoutonLangue />
-          <button type="button" className="bouton-rond" onClick={() => setMenu(true)} aria-label={t('carte.menu')}>
-            <Icone nom="info" taille={20} />
-          </button>
         </div>
       </header>
-
-      {afficheVue && !itin && (
-        <div className="bandeau-affiche-carte" role="status">
-          {afficheVue.image ? <img src={afficheVue.image.url} alt="" /> : <Icone nom="affiche" taille={20} />}
-          <div>
-            <small>{t('carte.afficheIci')}</small>
-            <strong>{afficheVue.nom}</strong>
-            {afficheVue.emplacement && <span>{afficheVue.emplacement.nom} · {afficheVue.emplacement.adresse}</span>}
-            <div className="actions-bandeau-affiche">
-              {positionAffiche(afficheVue) && (
-                <a className="btn btn-primaire petit" href={lienNavigation(positionAffiche(afficheVue)!, 'pied')} target="_blank" rel="noopener noreferrer">
-                  <Icone nom="itineraire" taille={15} /> {t('affiches.yAller')}
-                </a>
-              )}
-              <button type="button" className="btn btn-secondaire petit" onClick={() => navigate('/scanner')}>
-                <Icone nom="scan" taille={15} /> {t('nav.scanner')}
-              </button>
-            </div>
-          </div>
-          <button type="button" className="fermer-bandeau" aria-label={t('commun.fermer')} onClick={() => setAfficheChoisie(null)}>
-            <Icone nom="fermer" taille={14} />
-          </button>
-        </div>
-      )}
 
       {affichePromo && !itin && !afficheVue && (
         <div className="bandeau-promo" role="status">
@@ -327,6 +402,13 @@ export default function PageCarte() {
       )}
 
       <div className="panneau-bas">
+        {/* Android sans « position exacte » : le téléphone décale volontairement la position d'un kilomètre ou plus. */}
+        {position.approximative && (
+          <p className="alerte-position" role="status">
+            <Icone nom="pin" taille={15} />
+            {t('carte.positionApproximative')}
+          </p>
+        )}
         <button type="button" className="bouton-position" onClick={maPosition}>
           {position.etat === 'demande' ? <span className="spinner" /> : <Icone nom="pin" taille={16} />}
           {position.etat === 'demande' ? t('carte.recherchePosition') : t('carte.maPosition')}
@@ -449,10 +531,47 @@ export default function PageCarte() {
               </>
             )}
           </section>
+        ) : afficheVue ? (
+          // Affiche touchée sur la carte : sa fiche prend la place de celle du spectacle (une seule à la fois).
+          <section key={`affiche-${afficheVue.codeQr}`} ref={fiche} className={`fiche-carte fiche-affiche glissable ${sens ? `entree-${sens}` : ''}`} aria-label={afficheVue.nom} {...gestesFiche}>
+            <span className="poignee" aria-hidden="true" />
+            <div className="fiche-carte-image">{afficheVue.image ? <img src={afficheVue.image.url} alt="" /> : <div className="image-vide" />}</div>
+            <div className="fiche-carte-texte">
+              <div className="fiche-carte-ligne">
+                <p className="type-lieu">{t('carte.afficheIci')}</p>
+                <button type="button" className="fermer-fiche" aria-label={t('commun.fermer')} onClick={cacherFiche}>
+                  <Icone nom="fermer" taille={15} />
+                </button>
+              </div>
+              <h2>{afficheVue.nom}</h2>
+              {afficheVue.emplacement && (
+                <div className="metadonnees">
+                  <span>
+                    <Icone nom="pin" taille={14} />
+                    {afficheVue.emplacement.nom} · {afficheVue.emplacement.adresse}
+                  </span>
+                </div>
+              )}
+            </div>
+            {positionAffiche(afficheVue) && (
+              <div className="fiche-carte-actions">
+                <a className="btn btn-primaire" href={lienNavigation(positionAffiche(afficheVue)!, 'pied')} target="_blank" rel="noopener noreferrer">
+                  <Icone nom="itineraire" taille={17} /> {t('affiches.yAller')}
+                </a>
+              </div>
+            )}
+          </section>
         ) : (
           lieu &&
           !ficheFermee && (
-            <section className={`fiche-carte ${repliee ? 'repliee' : ''}`} aria-label={lieu.nom}>
+            <section
+              key={lieu.id}
+              ref={fiche}
+              className={`fiche-carte glissable ${repliee ? 'repliee' : ''} ${lieux.length > 1 ? 'defilante' : ''} ${sens ? `entree-${sens}` : ''}`}
+              aria-label={lieu.nom}
+              aria-roledescription={lieux.length > 1 ? 'diapositive' : undefined}
+              {...gestesFiche}
+            >
               <button type="button" className="poignee-bouton" onClick={() => setRepliee(!repliee)} aria-expanded={!repliee} aria-label={repliee ? t('carte.deplier') : t('carte.replier')}>
                 <span className="poignee" aria-hidden="true" />
               </button>
@@ -464,7 +583,7 @@ export default function PageCarte() {
                 <div className="fiche-carte-ligne">
                   <p className="type-lieu">{tr(lieu.categorie)}</p>
                   {/* Signaler : sur la fiche complète du lieu (« Plus d’infos ») ; ici, la croix masque la fiche. */}
-                  <button type="button" className="fermer-fiche" aria-label={t('carte.fermerFiche')} onClick={() => setFicheFermee(true)}>
+                  <button type="button" className="fermer-fiche" aria-label={t('carte.fermerFiche')} onClick={cacherFiche}>
                     <Icone nom="fermer" taille={15} />
                   </button>
                 </div>
@@ -502,13 +621,36 @@ export default function PageCarte() {
               {active && !dansZone && !repliee && (
                 <p className="note-zone">
                   <Icone nom="zone" taille={13} /> {t('carte.horsZone', { r: lieu.rayonM })}
+                  {proche && (
+                    <button type="button" className="lien-sur-place" onClick={() => navigate(`/lieux/${lieu.id}/ra`, { state: ETAT_SUR_PLACE })}>
+                      {t('ra.surPlace')}
+                    </button>
+                  )}
                 </p>
               )}
               {lieux.length > 1 && !repliee && (
-                <div className="pagination-lieux" role="tablist" aria-label="Lieux">
-                  {lieux.map((l) => (
-                    <button key={l.id} type="button" role="tab" aria-selected={l.id === lieu.id} aria-label={l.nom} onClick={() => choisir(l.id)} />
-                  ))}
+                <div className="defilement-lieux">
+                  <button type="button" className="fleche-lieu" onClick={() => voisin(-1)} aria-label={t('carte.lieuPrecedent')}>
+                    <Icone nom="gauche" taille={16} />
+                  </button>
+                  <div className="pagination-lieux" role="tablist" aria-label={t('carte.lieux')}>
+                    {lieux.map((l, i) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={l.id === lieu.id}
+                        aria-label={l.nom}
+                        onClick={() => {
+                          setSens(i > indexLieu ? 'suivant' : 'precedent')
+                          choisir(l.id)
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <button type="button" className="fleche-lieu" onClick={() => voisin(1)} aria-label={t('carte.lieuSuivant')}>
+                    <Icone nom="droite" taille={16} />
+                  </button>
                 </div>
               )}
             </section>
@@ -517,7 +659,6 @@ export default function PageCarte() {
       </div>
 
       <NavBas />
-      <FeuilleMenu ouverte={menu} onFermer={() => setMenu(false)} />
       <CoucheModale ouverte={erreurPosition} onFermer={() => setErreurPosition(false)} etiquette={t('erreur.position.titre')}>
         <MessageErreur
           cas="position"

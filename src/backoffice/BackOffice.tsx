@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Icone, type NomIcone } from '../commun/Icone'
+import { Logo } from '../commun/Logo'
 import { deconnexion, useEtat, useNotifications, type EtatDonnees } from '../commun/store'
 import type { Role, Session } from '../commun/types'
 import './backoffice.css'
@@ -45,16 +46,16 @@ const NAVIGATION: { groupe?: string; elements: ElementNav[] }[] = [
   {
     groupe: 'Contenus',
     elements: [
-      // Un monument sert à placer une animation 3D ; une zone d'affichage sert aux affiches.
+      // Un spectacle (lieu + animation 3D) se voit sur place ; une zone d'affichage sert aux affiches.
       {
         to: '/backoffice/lieux',
-        libelle: 'Monuments',
+        libelle: 'Spectacles',
         icone: 'pin',
         role: 'AGENT',
         sous: [
-          { to: '/backoffice/lieux', libelle: 'Tous les monuments', icone: 'carte', exact: true },
+          { to: '/backoffice/lieux', libelle: 'Tous les spectacles', icone: 'carte', exact: true },
           { to: '/backoffice/lieux/animations', libelle: 'Animations 3D', icone: 'cube' },
-          { to: '/backoffice/lieux/nouveau', libelle: 'Créer un monument', icone: 'plus' },
+          { to: '/backoffice/lieux/nouveau', libelle: 'Créer un spectacle', icone: 'plus' },
         ],
       },
       {
@@ -187,12 +188,10 @@ function MiseEnPage({ session, children }: { session: Session; children: ReactNo
   return (
     <div className={`bo-app ${menuOuvert ? 'menu-ouvert' : ''}`}>
       <aside className="bo-barre">
-        <Link to="/backoffice" className="bo-logo">
-          <span className="marque">M</span>
-          <span>
-            <strong>MINDI</strong>
-            <small>BACK-OFFICE</small>
-          </span>
+        {/* Barre latérale sur fond encre : le logo « sombre » a exactement ce fond. */}
+        <Link to="/backoffice" className="bo-logo" aria-label="Mira — back-office, vue d’ensemble">
+          <Logo forme="rectangle" variante="sombre" hauteur={46} decoratif />
+          <small>BACK-OFFICE</small>
         </Link>
         <div className="bo-espace">
           <span>ESPACE</span>
@@ -254,7 +253,9 @@ function MiseEnPage({ session, children }: { session: Session; children: ReactNo
           <button type="button" className="bo-icone" onClick={() => setMenuOuvert(!menuOuvert)} aria-label="Menu">
             <Icone nom="menu" taille={20} />
           </button>
-          <strong>Mindi</strong>
+          <strong>
+            <Logo forme="rectangle" variante="clair" hauteur={30} />
+          </strong>
           <Notifications />
         </div>
         <div className="bo-notif-bureau">
@@ -274,7 +275,7 @@ function MiseEnPage({ session, children }: { session: Session; children: ReactNo
   )
 }
 
-/** Ancienne page « Animations » : elle est désormais rangée avec les monuments (mairie) ou les affiches. */
+/** Ancienne page « Animations » : elle est désormais rangée avec les spectacles (mairie) ou les affiches. */
 function RedirectionAnimations() {
   const { session } = useEtat()
   return <Navigate to={session?.role === 'AGENT' ? '/backoffice/lieux' : '/backoffice/affiches'} replace />
@@ -312,9 +313,9 @@ function Protegee({ role, sansMenu, children }: { role?: Role; sansMenu?: boolea
 
 export default function BackOffice() {
   useEffect(() => {
-    document.title = 'Back-office — Mindi'
+    document.title = 'Back-office — Mira'
     return () => {
-      document.title = 'Mindi'
+      document.title = 'Mira'
     }
   }, [])
   return (
@@ -322,7 +323,7 @@ export default function BackOffice() {
       <Route path="connexion" element={<PageConnexion />} />
       <Route path="inscription" element={<PageInscription />} />
       <Route index element={<Protegee><PageTableauDeBord /></Protegee>} />
-      {/* Animations de monument : avec les monuments ; animations d'affiche : avec les affiches. */}
+      {/* Animations de spectacle : avec les spectacles ; animations d'affiche : avec les affiches. */}
       <Route path="animations" element={<Protegee><RedirectionAnimations /></Protegee>} />
       <Route path="affiches" element={<Protegee><PageAffiches /></Protegee>} />
       <Route path="affiches/zones" element={<Protegee role="AGENT"><PageZones /></Protegee>} />

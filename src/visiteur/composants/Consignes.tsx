@@ -84,7 +84,7 @@ export function Consignes({
             {etape === 2 && (
               <>
                 <span className="onde-scan douce" />
-                <Icone nom="oeil" taille={52} epaisseur={2} />
+                <Icone nom="scan" taille={52} epaisseur={2} />
               </>
             )}
           </div>

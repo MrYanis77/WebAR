@@ -1,6 +1,6 @@
 // Zones d'affichage (emplacements où la Ville autorise les affiches) et attribution d'une zone aux
 // affiches des partenaires. Rangées avec les affiches : une zone d'affichage sert uniquement aux affiches.
-// Refonte UX : chaque zone montre ses affiches, les monuments vers lesquels elles mènent et un contrôle
+// Refonte UX : chaque zone montre ses affiches, les spectacles vers lesquels elles mènent et un contrôle
 // « tout est en ordre ? » ; l'éditeur suit trois étapes numérotées avec une aide pour chacune.
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -57,7 +57,7 @@ export function CommentCaMarche({ ouvert, onBasculer }: { ouvert: boolean; onBas
         </>
       ),
     },
-    { icone: 'pin', titre: 'Reliez au monument', texte: 'Chaque affiche invite le visiteur vers un monument, choisi dans l’affiche (étape « Textes »).' },
+    { icone: 'pin', titre: 'Reliez au spectacle', texte: 'Chaque affiche invite le visiteur vers un spectacle, choisi dans l’affiche (étape « Textes »).' },
     { icone: 'check', titre: 'Vérifiez', texte: 'Chaque zone ci-dessous indique si tout est en ordre et si elle est visible dans l’application.' },
   ]
   return (
@@ -163,7 +163,7 @@ export function OngletZones({ etat, toast, onEditer }: { etat: EtatDonnees; toas
                     )}
                   </div>
                   <div>
-                    <small>Monuments mis en avant</small>
+                    <small>Spectacles mis en avant</small>
                     {lieux.length ? (
                       <ul className="puces-zone">
                         {lieux.map((l) => (

@@ -22,7 +22,16 @@ export function useDonneesPubliques() {
   // Objet stable entre deux rendus tant que les données ne changent pas : les effets et mémos
   // des pages (carte, proximité) qui en dépendent ne se relancent pas en boucle.
   const { data, isLoading, isError } = q
-  return useMemo(() => ({ ...(data ?? vide), chargement: isLoading, erreur: isError }), [data, isLoading, isError])
+  return useMemo(
+    () => ({
+      // Réponse incomplète : listes vides plutôt qu'un plantage de la page.
+      lieux: Array.isArray(data?.lieux) ? data.lieux : vide.lieux,
+      animations: Array.isArray(data?.animations) ? data.animations : vide.animations,
+      chargement: isLoading,
+      erreur: isError,
+    }),
+    [data, isLoading, isError],
+  )
 }
 
 /** Affiche ouverte par son QR code, avec les animations et le lieu promu. */
@@ -68,10 +77,12 @@ export interface AfficheDiffusee {
   emplacement: { nom: string; adresse: string; latitude: number | null; longitude: number | null } | null
 }
 
+const aucuneAffiche: AfficheDiffusee[] = []
+
 /** Affiches actuellement diffusées : liste des affiches, repères de la carte et scanner. */
 export function useAffichesDiffusees() {
   const q = useQuery({ queryKey: ['public-affiches'], queryFn: () => appelApi<AfficheDiffusee[]>('/public/affiches', { publique: true }), refetchInterval: 120_000 })
-  return { affiches: q.data ?? [], chargement: q.isLoading, erreur: q.isError }
+  return { affiches: Array.isArray(q.data) ? q.data : aucuneAffiche, chargement: q.isLoading, erreur: q.isError }
 }
 
 /** Position d'une affiche (emplacement placé sur la carte), sinon null. */

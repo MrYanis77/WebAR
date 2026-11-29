@@ -3,8 +3,9 @@ import { Link } from 'react-router'
 import { BUDGETS_3D, FORMATS_ACCEPTES, MODELE_3D_MAX_MO } from '../../commun/constantes'
 import { Icone, type NomIcone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
-import { importerFichier, nomProprietaire, rangerFichier, rangerFichiers, supprimerFichier, useEtat, validerFichier } from '../../commun/store'
+import { associerModele, importerFichier, nomProprietaire, rangerFichier, rangerFichiers, supprimerFichier, useEtat, validerFichier } from '../../commun/store'
 import type { Fichier, TypeFichier } from '../../commun/types'
+import { LIBELLES_ATELIER, type Usage } from '../composants/atelier/ateliers'
 import { peutCreer, useSession } from '../session'
 import { BadgeStatut, EnTetePage, formaterDate, formaterPoids, Onglets, Panneau, useToast, Vide } from '../ui'
 
@@ -54,11 +55,13 @@ export default function PageFichiers() {
   const toast = useToast()
   const agent = session.role === 'AGENT'
   const [onglet, setOnglet] = useState<'tous' | TypeFichier>('tous')
-  const [usage, setUsage] = useState<'AFFICHE' | 'LIEU'>(agent ? 'LIEU' : 'AFFICHE')
+  // Plus de choix « animation d'affiche / animation de lieu » à l'import (retours) : un modèle importé par
+  // la mairie part en modèle spectacle, celui d'un partenaire en modèle affiche ; les boutons « Modèle
+  // affiche » et « Modèle spectacle » du fichier l'associent ensuite à l'autre atelier.
+  const usage: Usage = agent ? 'LIEU' : 'AFFICHE'
   const [selection, setSelection] = useState<string | null>(null)
-  /** Modèle ouvert dans l'atelier 3D. */
-  const [atelier, setAtelier] = useState<string | null>(null)
-  const fichierAtelier = etat.fichiers.find((f) => f.id === atelier)
+  /** Atelier ouvert (affiche ou spectacle) et modèle à y montrer. */
+  const [atelier, setAtelier] = useState<{ type: Usage; fichierId?: string } | null>(null)
   /** Envoi en cours : progression de 0 à 1. */
   const [envoi, setEnvoi] = useState<{ nom: string; progression: number } | null>(null)
   const [action, setAction] = useState(false)
@@ -182,6 +185,20 @@ export default function PageFichiers() {
     },
   })
 
+  /** « Modèle affiche » / « Modèle spectacle » : le modèle change d'atelier (nouveau contrôle par le serveur). */
+  async function changerAtelier(f: Fichier, u: Usage) {
+    if (f.usage === u) return
+    setAction(true)
+    try {
+      await associerModele(f.id, u)
+      toast.afficher(`« ${f.nomOriginal} » : ${LIBELLES_ATELIER[u].modele.toLowerCase()} (nouveau contrôle en cours)`)
+    } catch (e) {
+      toast.afficher(messageErreur(e))
+    } finally {
+      setAction(false)
+    }
+  }
+
   async function deplacer(f: Fichier, cibleDossier: string | null) {
     setAction(true)
     try {
@@ -238,7 +255,19 @@ export default function PageFichiers() {
     <>
       <EnTetePage
         titre="Fichiers 3D & sons"
-        description="Importez vos modèles 3D, sons et images, puis rangez-les dans des dossiers."
+        description="Importez vos modèles 3D, sons et images, puis rangez-les dans des dossiers. Chaque modèle 3D appartient à un atelier : affiche ou spectacle."
+        actions={
+          <div className="boutons-ateliers">
+            <button type="button" className="btn btn-secondaire" onClick={() => setAtelier({ type: 'AFFICHE' })}>
+              <Icone nom="affiche" taille={16} /> Atelier affiche
+            </button>
+            {agent && (
+              <button type="button" className="btn btn-secondaire" onClick={() => setAtelier({ type: 'LIEU' })}>
+                <Icone nom="pin" taille={16} /> Atelier spectacle
+              </button>
+            )}
+          </div>
+        }
       />
       <div className="bo-defilement">
         {!autorise && (
@@ -262,15 +291,8 @@ export default function PageFichiers() {
           </span>
           <div>
             <strong>Glissez un fichier ici ou choisissez-le</strong>
-            <p title="GLB (glTF 2.0) avec ses animations intégrées · affiche 30 000 triangles · lieu 100 000 triangles">GLB, MP3, M4A, PNG ou JPEG · 100 Mo maximum</p>
+            <p title="GLB (glTF 2.0) avec ses animations intégrées · affiche 30 000 triangles · lieu 200 000 triangles">GLB, MP3, M4A, PNG ou JPEG · 100 Mo maximum</p>
           </div>
-          <label className="select-compact">
-            Usage
-            <select value={usage} onChange={(e) => setUsage(e.target.value as 'AFFICHE' | 'LIEU')} disabled={!agent}>
-              <option value="AFFICHE">Animation d’affiche</option>
-              <option value="LIEU">Animation de lieu</option>
-            </select>
-          </label>
           <button type="button" className="btn btn-primaire" disabled={!autorise} onClick={() => entree.current?.click()}>
             Choisir un fichier
           </button>
@@ -450,7 +472,8 @@ export default function PageFichiers() {
                         <strong>{f.nomOriginal}</strong>
                         <small>
                           {dossier === 'tous' && f.dossier && `${f.dossier} · `}
-                          {formaterPoids(f.tailleOctets)} · {f.usage === 'LIEU' ? 'lieu' : 'affiche'} · {formaterDate(f.creeLe, { day: '2-digit', month: 'short' })}
+                          {formaterPoids(f.tailleOctets)}
+                          {f.type === 'MODELE_3D' && ` · ${LIBELLES_ATELIER[f.usage].modele.toLowerCase()}`} · {formaterDate(f.creeLe, { day: '2-digit', month: 'short' })}
                           {agent && f.proprietaireId !== 'ville' && ` · ${nomProprietaire(etat, f.proprietaireId)}`}
                         </small>
                       </div>
@@ -484,18 +507,45 @@ export default function PageFichiers() {
                   <ApercuModele3D url={courant.url} />
                 </Suspense>
               )}
-              {courant.type === 'MODELE_3D' && !enControle(courant) && (
+              {courant.type === 'MODELE_3D' && (
+                <div className="type-modele">
+                  <span className="etiquette">Atelier du modèle</span>
+                  <div className="choix-type-modele" role="radiogroup" aria-label="Atelier du modèle">
+                    {(['AFFICHE', 'LIEU'] as const).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        role="radio"
+                        aria-checked={courant.usage === u}
+                        className={courant.usage === u ? 'actif' : ''}
+                        onClick={() => void changerAtelier(courant, u)}
+                        disabled={action || (u === 'LIEU' && !agent) || (!agent && courant.proprietaireId !== session.partenaireId)}
+                        title={u === 'LIEU' && !agent ? 'Les modèles spectacle sont réservés à la mairie' : undefined}
+                      >
+                        <Icone nom={LIBELLES_ATELIER[u].icone} taille={16} />
+                        {LIBELLES_ATELIER[u].modele}
+                      </button>
+                    ))}
+                  </div>
+                  <small className="aide-champ">
+                    {courant.usage === 'LIEU'
+                      ? 'Proposé dans l’atelier spectacle (animations des spectacles, budget 200 000 triangles).'
+                      : 'Proposé dans l’atelier affiche (animations qui sortent des affiches, budget 30 000 triangles).'}
+                  </small>
+                </div>
+              )}
+              {courant.type === 'MODELE_3D' && !enControle(courant) && courant.statutControle !== 'REFUSE' && (
                 <div className="ouvrir-atelier">
                   <div>
-                    <strong>Atelier 3D</strong>
+                    <strong>{LIBELLES_ATELIER[courant.usage].atelier}</strong>
                     <small>
-                      Position, rotation, taille, rendu et optimisation, sur l’affiche ou au monument
+                      Placer, tourner, régler la taille, le rendu et le poids du modèle
                       {courant.optimisation?.etat === 'TERMINEE' ? ' · optimisé' : ''}
                       {courant.reglages3d ? ' · réglé' : ''}
                     </small>
                   </div>
                   <span className="actions-atelier">
-                    <button type="button" className="btn btn-primaire" onClick={() => setAtelier(courant.id)}>
+                    <button type="button" className="btn btn-primaire" onClick={() => setAtelier({ type: courant.usage, fichierId: courant.id })}>
                       <Icone nom="reglages" taille={15} /> Ouvrir l’atelier
                     </button>
                   </span>
@@ -589,9 +639,9 @@ export default function PageFichiers() {
           )}
         </div>
       </div>
-      {fichierAtelier && (
+      {atelier && (
         <Suspense fallback={null}>
-          <Atelier3D key={fichierAtelier.id} fichier={fichierAtelier} onFermer={() => setAtelier(null)} />
+          <Atelier3D atelier={atelier.type} fichierId={atelier.fichierId} onFermer={() => setAtelier(null)} />
         </Suspense>
       )}
       {toast.element}

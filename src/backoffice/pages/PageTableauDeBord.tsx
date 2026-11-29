@@ -22,7 +22,7 @@ export default function PageTableauDeBord() {
   const scansPrec = donneesStats?.precedent.scans ?? 0
   const lancPrec = donneesStats?.precedent.lancements ?? 0
   // Engagement : part des scans d'affiche suivis du lancement de l'animation de l'affiche (les
-  // lancements au monument ne viennent pas d'un scan : les compter dépasserait 100 %).
+  // lancements au spectacle ne viennent pas d'un scan : les compter dépasserait 100 %).
   const lancAffiche = donneesStats?.parDeclencheur.find((d) => d.libelle === 'AFFICHE')?.valeur ?? 0
   const engagement = totalScans ? `${Math.min(100, (lancAffiche / totalScans) * 100).toFixed(1).replace('.', ',')} %` : '—'
 

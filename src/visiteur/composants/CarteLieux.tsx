@@ -195,6 +195,11 @@ export default function CarteLieux({
     for (const a of affiches) {
       let mk = marqueursAffiches.current.get(a.code)
       if (!mk) {
+        // MapLibre place le repère en réécrivant le « transform » de l'élément qu'on lui donne : le bouton
+        // (animé, agrandi quand il est choisi) est donc dans un conteneur d'ancrage, comme pour les lieux.
+        // Sinon la transition du bouton retardait chaque déplacement et l'icône flottait loin de son point.
+        const ancre = document.createElement('div')
+        ancre.className = 'marqueur-ancre-affiche'
         const el = document.createElement('button')
         el.type = 'button'
         el.innerHTML = AFFICHE
@@ -202,12 +207,14 @@ export default function CarteLieux({
           ev.stopPropagation()
           surAffiche.current?.(a.code)
         })
-        // Légèrement au-dessus du point : reste visible quand l'affiche est collée devant le monument.
-        mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -16] }).setLngLat([a.longitude, a.latitude]).addTo(m)
+        ancre.appendChild(el)
+        // La pointe de l'icône (coin bas gauche) est posée sur l'emplacement de l'affiche ; décalée en
+        // haut à droite du point, elle ne cache pas le repère du spectacle voisin.
+        mk = new maplibregl.Marker({ element: ancre, anchor: 'bottom-left' }).setLngLat([a.longitude, a.latitude]).addTo(m)
         marqueursAffiches.current.set(a.code, mk)
       }
       mk.setLngLat([a.longitude, a.latitude])
-      const el = mk.getElement() as HTMLButtonElement
+      const el = mk.getElement().firstElementChild as HTMLButtonElement
       el.className = `marqueur-affiche ${a.code === afficheChoisie ? 'choisi' : ''}`
       el.setAttribute('aria-label', `Affiche animée : ${a.nom}`)
       el.setAttribute('title', a.nom)

@@ -41,10 +41,12 @@ export interface EtatDonnees {
 }
 
 const vide: never[] = []
+/** Liste renvoyée par l'API ; tout autre contenu (réponse incomplète) donne une liste vide. */
+const liste = <T,>(d: T[] | undefined): T[] => (Array.isArray(d) ? d : vide)
 
 /** Session courante (null si personne n'est connecté). */
 export function useSessionApi() {
-  return useQuery({ queryKey: ['session'], queryFn: () => appelApi<{ session: Session | null }>('/auth/session').then((r) => r.session) })
+  return useQuery({ queryKey: ['session'], queryFn: () => appelApi<{ session: Session | null }>('/auth/session').then((r) => r?.session ?? null) })
 }
 
 /** Toutes les données visibles par l'utilisateur connecté (filtrées par l'API selon son rôle). */
@@ -78,15 +80,15 @@ export function useEtat(): EtatDonnees {
   return useMemo(
     () => ({
       session: s.data ?? null,
-      lieux: lieux.data ?? vide,
-      animations: animations.data ?? vide,
-      affiches: affiches.data ?? vide,
-      partenaires: partenaires.data ?? vide,
-      zones: zones.data ?? vide,
-      fichiers: fichiers.data ?? vide,
-      signalements: signalements.data ?? vide,
-      decisions: decisions.data ?? vide,
-      journal: journal.data ?? vide,
+      lieux: liste(lieux.data),
+      animations: liste(animations.data),
+      affiches: liste(affiches.data),
+      partenaires: liste(partenaires.data),
+      zones: liste(zones.data),
+      fichiers: liste(fichiers.data),
+      signalements: liste(signalements.data),
+      decisions: liste(decisions.data),
+      journal: liste(journal.data),
       chargement,
     }),
     [s.data, lieux.data, animations.data, affiches.data, partenaires.data, zones.data, fichiers.data, signalements.data, decisions.data, journal.data, chargement],
@@ -137,7 +139,7 @@ const jour = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: '
 export function alerteAnimationAffiche(anim: Animation | undefined, affiche: Pick<Affiche, 'debut' | 'fin'>): string | null {
   if (!anim) return null
   if (anim.statut === 'SUSPENDUE' || anim.statut === 'RETIREE') return `L’animation « ${anim.titre} » est ${anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'} par la mairie : le QR code affichera « contenu retiré ».`
-  if (anim.statut !== 'PUBLIEE') return `L’animation « ${anim.titre} » est désactivée (brouillon) : activez-la dans Animations, sinon le QR code affichera « animation expirée ».`
+  if (anim.statut !== 'PUBLIEE') return `L’animation « ${anim.titre} » est désactivée (brouillon) : activez-la dans le récapitulatif de l’affiche (« Activer l’animation »), sinon le QR code affichera « animation expirée ».`
   // Dates comparées en instants (et non en texte) ; le même jour, l'heure est précisée.
   const t = (iso: string) => new Date(iso).getTime()
   const quand = (iso: string, autre: string) => (iso.slice(0, 10) === autre.slice(0, 10) ? `${jour(iso)} à ${iso.slice(11, 16).replace(':', 'h')}` : jour(iso))
@@ -249,6 +251,13 @@ export async function enregistrerReglages3D(id: string, reglages: Reglages3D) {
 /** Atelier 3D : lance l'optimisation par le serveur puis attend son résultat. */
 /** Studio d'assemblage : réunit plusieurs modèles 3D en un seul GLB (contrôlé ensuite comme un import). */
 /** Range un fichier dans un dossier de la bibliothèque (null : hors dossier). */
+/** Associe un modèle 3D à l'atelier affiche ou spectacle (le serveur relance son contrôle). */
+export async function associerModele(id: string, usage: 'AFFICHE' | 'LIEU') {
+  const f = await appelApi<Fichier>(`/fichiers/${id}/usage`, { methode: 'PATCH', corps: { usage } })
+  await rafraichir('fichiers', 'journal')
+  return f
+}
+
 export async function rangerFichier(id: string, dossier: string | null) {
   await appelApi(`/fichiers/${id}/dossier`, { methode: 'PATCH', corps: { dossier } })
   await rafraichir('fichiers')

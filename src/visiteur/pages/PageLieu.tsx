@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { distanceM, formaterDistance, minutesAPied } from '../../commun/geo'
+import { aProximite, dansZone as estDansZone, distanceM, formaterDistance, minutesAPied } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
 import { useDonneesPubliques } from '../donneesPubliques'
@@ -11,7 +11,7 @@ import { MessageErreur } from '../composants/MessageErreur'
 import { NavBas } from '../composants/NavBas'
 import { usePosition } from '../contexte/position'
 import { CoucheModale, EnteteFeuille } from '../composants/Couche'
-import { animationsDuLieu } from '../utils'
+import { animationsDuLieu, ETAT_SUR_PLACE } from '../utils'
 
 // Aperçu 3D sans caméra (Three.js), chargé seulement à l'ouverture de la prévisualisation.
 const ModeleSimule = lazy(() => import('../composants/ModeleSimule'))
@@ -26,7 +26,8 @@ export default function PageLieu() {
   const [transcription, setTranscription] = useState(false)
   const [cible, setCible] = useState<CibleSignalement | null>(null)
   const [apercu, setApercu] = useState(false)
-  const lieu = etat.lieux.find((l) => l.id === id && l.actif)
+  const horaires = useRef<HTMLElement>(null)
+  const lieu =etat.lieux.find((l) => l.id === id && l.actif)
 
   if (etat.chargement)
     return (
@@ -45,8 +46,10 @@ export default function PageLieu() {
 
   const { active, prochaines } = animationsDuLieu(etat, lieu.id)
   const distance = position.coords ? distanceM(position.coords, lieu) : null
-  // Réalité augmentée seulement sur place ; ailleurs : prévisualisation 3D et itinéraire.
-  const dansZone = distance !== null && distance <= lieu.rayonM
+  // Réalité augmentée seulement dans la zone du spectacle (marge GPS comprise) ; ailleurs : prévisualisation 3D et itinéraire.
+  const dansZone = estDansZone(position.coords, lieu, position.precisionM)
+  /** Hors de la zone mais près du lieu : le visiteur peut se déclarer sur place (GPS imprécis). */
+  const proche = !dansZone && aProximite(position.coords, lieu)
   const itineraire = () => navigate(`/?lieu=${lieu.id}&itineraire=1`)
   const image = lieu.image
 
@@ -90,7 +93,18 @@ export default function PageLieu() {
             <p className="eyebrow">{t('lieu.emblematique')}</p>
             <h1>{lieu.nom}</h1>
           </div>
-          <button type="button" className="bouton-icone" onClick={() => navigate('/agenda')} aria-label={t('nav.agenda')}>
+          {/* Le calendrier menait à l'agenda général, ailleurs dans l'application (retours) : il montre
+              maintenant les dates de ce lieu, plus bas dans la fiche. */}
+          <button
+            type="button"
+            className="bouton-icone"
+            onClick={() => {
+              const dates = horaires.current
+              dates?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              dates?.focus({ preventScroll: true })
+            }}
+            aria-label={t('lieu.voirDates')}
+          >
             <Icone nom="calendrier" taille={19} />
           </button>
         </div>
@@ -100,7 +114,7 @@ export default function PageLieu() {
         </p>
         <p className="description">{tr(lieu.description)}</p>
 
-        <section className="carte-horaires" aria-label={t('lieu.prochainesDates')}>
+        <section className="carte-horaires" aria-label={t('lieu.prochainesDates')} ref={horaires} tabIndex={-1}>
           <div className="titre-section">
             <div>
               <span className="pill pill-cyan">RA</span>
@@ -185,6 +199,14 @@ export default function PageLieu() {
             {active && (
               <p className="note-cta" role="status">
                 {distance !== null ? t('lieu.horsZone', { d: formaterDistance(distance), r: lieu.rayonM }) : t('lieu.positionPourRA')}
+                {proche && (
+                  <>
+                    {' '}
+                    <button type="button" className="lien-sur-place" onClick={() => navigate(`/lieux/${lieu.id}/ra`, { state: ETAT_SUR_PLACE })}>
+                      {t('ra.surPlace')}
+                    </button>
+                  </>
+                )}
               </p>
             )}
             <div className="cta-double">

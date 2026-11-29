@@ -1,99 +1,53 @@
-// Assemble l'image de la caméra et la scène augmentée dans une photo (BF-11).
-// La photo reste dans le téléphone : elle n'est jamais envoyée au serveur.
+// Photo de l'expérience (BF-11) : uniquement l'image de la caméra et l'animation 3D, sans texte ni décor,
+// avec tout le champ de la caméra (aucun recadrage). La photo reste dans le téléphone : jamais envoyée.
 
-export interface ScenePhoto {
-  source: HTMLVideoElement | HTMLImageElement | null
-  theme: 'chateau' | 'stade' | 'affiche' | 'lieu'
-  titre: string
-  sousTitre: string
-  score?: { a: string; b: string; sa: number; sb: number }
+/** Image source et rectangle (pixels de l'écran) où elle est affichée. */
+interface Calque {
+  source: CanvasImageSource
+  largeur: number
+  hauteur: number
 }
 
-function couvrir(ctx: CanvasRenderingContext2D, src: CanvasImageSource, sw: number, sh: number, W: number, H: number) {
-  const ech = Math.max(W / sw, H / sh)
-  const w = sw * ech
-  const h = sh * ech
-  ctx.drawImage(src, (W - w) / 2, (H - h) / 2, w, h)
+/** Dimensions intrinsèques d'une image, d'une vidéo ou d'un canevas. */
+function dimensions(s: CanvasImageSource): [number, number] {
+  if (s instanceof HTMLVideoElement) return [s.videoWidth, s.videoHeight]
+  if (s instanceof HTMLImageElement) return [s.naturalWidth, s.naturalHeight]
+  if (s instanceof HTMLCanvasElement) return [s.width, s.height]
+  return [0, 0]
 }
 
-export function capturerPhoto(s: ScenePhoto): string {
-  const W = 1080
-  const H = 1620
+/**
+ * Photo sans moteur de RA : l'image de la caméra (affichée en entier, centrée dans la vue) et, par-dessus,
+ * le canevas Three.js du modèle (qui couvre toute la vue). Le résultat a les proportions de la caméra.
+ * `vue` : taille de la zone d'affichage à l'écran ; `zoom` : agrandissement choisi par le visiteur ;
+ * `couvre` : image affichée en remplissant la vue (visuel du lieu de l'aperçu simulé).
+ */
+export function photoAnimation(fond: CanvasImageSource | null, modele: HTMLCanvasElement | null, vue: { largeur: number; hauteur: number }, zoom = 1, couvre = false): string | null {
+  if (!fond) return null
+  const [sl, sh] = dimensions(fond)
+  if (!sl || !sh || !vue.largeur || !vue.hauteur) return null
+  // Rectangle de l'image de la caméra dans la vue (tout le champ visible, puis zoom centré).
+  const ech = (couvre ? Math.max : Math.min)(vue.largeur / sl, vue.hauteur / sh) * Math.max(1, zoom)
+  const rect = { l: sl * ech, h: sh * ech, x: (vue.largeur - sl * ech) / 2, y: (vue.hauteur - sh * ech) / 2 }
+  // Partie visible de ce rectangle (le zoom peut le faire déborder de la vue).
+  const x0 = Math.max(0, rect.x)
+  const y0 = Math.max(0, rect.y)
+  const x1 = Math.min(vue.largeur, rect.x + rect.l)
+  const y1 = Math.min(vue.hauteur, rect.y + rect.h)
+  // Résolution de sortie : celle de la caméra, et au moins celle de l'écran (petit visuel de l'aperçu).
+  const k = Math.max(sl / rect.l, Math.min(2, window.devicePixelRatio || 1))
   const c = document.createElement('canvas')
-  c.width = W
-  c.height = H
+  c.width = Math.round((x1 - x0) * k)
+  c.height = Math.round((y1 - y0) * k)
   const ctx = c.getContext('2d')
-  if (!ctx) return ''
-  ctx.fillStyle = '#1e2024'
-  ctx.fillRect(0, 0, W, H)
-  const src = s.source
-  if (src instanceof HTMLVideoElement && src.videoWidth) couvrir(ctx, src, src.videoWidth, src.videoHeight, W, H)
-  else if (src instanceof HTMLImageElement && src.naturalWidth) couvrir(ctx, src, src.naturalWidth, src.naturalHeight, W, H)
+  if (!ctx) return null
+  dessiner(ctx, { source: fond, largeur: sl, hauteur: sh }, { x: (rect.x - x0) * k, y: (rect.y - y0) * k, l: rect.l * k, h: rect.h * k })
+  if (modele?.width) dessiner(ctx, { source: modele, largeur: modele.width, hauteur: modele.height }, { x: -x0 * k, y: -y0 * k, l: vue.largeur * k, h: vue.hauteur * k })
+  return c.toDataURL('image/jpeg', 0.92)
+}
 
-  const degrade = ctx.createLinearGradient(0, 0, 0, H)
-  degrade.addColorStop(0, 'rgba(20,20,22,0.55)')
-  degrade.addColorStop(0.35, 'rgba(0,0,0,0)')
-  degrade.addColorStop(0.75, 'rgba(0,0,0,0)')
-  degrade.addColorStop(1, 'rgba(20,20,22,0.7)')
-  ctx.fillStyle = degrade
-  ctx.fillRect(0, 0, W, H)
-
-  if (s.theme === 'chateau' || s.theme === 'lieu') {
-    ctx.save()
-    ctx.shadowColor = 'rgba(255,221,128,0.9)'
-    ctx.shadowBlur = 50
-    ctx.strokeStyle = 'rgba(255,227,155,0.9)'
-    ctx.lineWidth = 12
-    ctx.beginPath()
-    ctx.moveTo(220, 1180)
-    ctx.lineTo(220, 820)
-    ctx.arc(540, 820, 320, Math.PI, 0)
-    ctx.lineTo(860, 1180)
-    ctx.stroke()
-    ctx.restore()
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'
-    for (let i = 0; i < 70; i++) {
-      ctx.beginPath()
-      ctx.arc((i * 151) % W, (i * 263) % (H - 300) + 80, 3 + (i % 4), 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
-  if (s.theme === 'stade' && s.score) {
-    ctx.fillStyle = 'rgba(30,32,36,0.8)'
-    ctx.strokeStyle = 'rgba(79,209,197,0.8)'
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.roundRect(140, 640, 800, 300, 30)
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = '#fff'
-    ctx.textAlign = 'center'
-    ctx.font = '700 130px "Bricolage Grotesque", sans-serif'
-    ctx.fillText(`${s.score.sa} – ${s.score.sb}`, 540, 850)
-    ctx.font = '700 40px Inter, sans-serif'
-    ctx.fillText(s.score.a, 240, 810)
-    ctx.fillText(s.score.b, 840, 810)
-  }
-  if (s.theme === 'affiche') {
-    ctx.fillStyle = '#4fd1c5'
-    ctx.shadowColor = '#4fd1c5'
-    ctx.shadowBlur = 40
-    ctx.font = '800 220px "Bricolage Grotesque", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('✦', 540, 860)
-    ctx.shadowBlur = 0
-  }
-
-  ctx.textAlign = 'center'
-  ctx.fillStyle = '#fff'
-  ctx.font = '650 76px "Bricolage Grotesque", sans-serif'
-  ctx.fillText(s.titre, 540, 300, 980)
-  ctx.font = '500 34px Inter, sans-serif'
-  ctx.fillText(s.sousTitre, 540, 360, 980)
-  ctx.font = '700 30px Inter, sans-serif'
-  ctx.fillStyle = '#4fd1c5'
-  ctx.fillText('MINDI · MONTBÉLIARD', 540, H - 80)
-  return c.toDataURL('image/jpeg', 0.9)
+function dessiner(ctx: CanvasRenderingContext2D, calque: Calque, cible: { x: number; y: number; l: number; h: number }) {
+  ctx.drawImage(calque.source, 0, 0, calque.largeur, calque.hauteur, cible.x, cible.y, cible.l, cible.h)
 }
 
 export async function partagerPhoto(dataUrl: string, titre: string): Promise<boolean> {

@@ -20,6 +20,7 @@ import {
   supprimerAffiche,
   telechargerPdf,
   useEtat,
+  validerFichier,
 } from '../../commun/store'
 import type { Affiche, Animation, PlacementQr } from '../../commun/types'
 import { SonEtDuree, useReglagesModele } from '../composants/atelier/OutilsAtelier'
@@ -40,9 +41,10 @@ const CarteZones = lazy(() => import('../composants/CarteZones'))
 const ETAPES = [
   { titre: 'Affiche', aide: 'Emplacement et image', h2: 'Où et quelle affiche ?', intro: 'Choisissez d’abord où elle sera collée : l’emplacement fixe la taille du papier. Ajoutez ensuite l’image de votre affiche.' },
   { titre: 'Textes', aide: 'Ce que lit le visiteur', h2: 'Ce que le visiteur va lire', intro: 'Ces textes s’affichent sur le téléphone du visiteur, juste après l’animation. Seuls les champs « Obligatoire » sont nécessaires pour continuer.' },
-  { titre: 'Animation', aide: 'Ce qui sort de l’affiche', h2: 'L’animation qui sort de l’affiche', intro: 'Choisissez le modèle 3D, placez-le dans la vue (déplacer, tourner, taille), puis ajoutez un son si besoin : tout se règle dans le panneau à droite.' },
+  { titre: 'Animation', aide: 'Atelier affiche', h2: 'L’animation qui sort de l’affiche', intro: 'Dans l’atelier affiche : choisissez le modèle affiche, placez-le avec les outils Déplacer, Tourner et Taille (G, R, S), puis ajoutez un son si besoin dans le panneau des propriétés.' },
   { titre: 'QR code', aide: 'Taille et position', h2: 'Placez le QR code', intro: 'Votre affiche a maintenant son QR code unique. Cliquez sur l’affiche, à droite, pour le placer. Il mesure au moins 3 cm une fois imprimé, pour être scanné facilement.' },
-  { titre: 'Publication', aide: 'Publier puis imprimer', h2: 'Publiez votre affiche', intro: 'Publiez d’abord : le QR code devient actif. Téléchargez ensuite le fichier à imprimer.' },
+  // Fin de la création : un formulaire qui récapitule toute l'affiche, modifiable sur place (retours).
+  { titre: 'Récapitulatif', aide: 'Vérifier, modifier, publier', h2: 'Récapitulatif de votre affiche', intro: 'Toute votre affiche en un coup d’œil, modifiable ici. Enregistrez, puis publiez : le QR code devient actif.' },
 ]
 const TAILLE_MAX_OCTETS = 30_000_000
 /** Formats du plus petit au plus grand (format maximal d'une zone d'affichage). */
@@ -204,7 +206,7 @@ function Editeur({ id }: { id?: string }) {
     )
   }
 
-  // Animations réutilisables (un partenaire voit les siennes et celles des monuments de la Ville).
+  // Animations réutilisables (un partenaire voit les siennes et celles des spectacles de la Ville).
   const disponibles = etat.animations.filter((x) => x.statut !== 'RETIREE' && (agent || x.proprietaireId === session.partenaireId || x.type === 'LIEU'))
   const animsAffiche = disponibles.filter((x) => x.type === 'AFFICHE')
   const animsLieu = disponibles.filter((x) => x.type === 'LIEU')
@@ -425,6 +427,12 @@ function Editeur({ id }: { id?: string }) {
       toast.afficher('Complétez les informations et l’animation 3D (étapes 2 et 3) avant d’enregistrer')
       return
     }
+    // Récapitulatif : les champs modifiés sur place sont vérifiés avant l'envoi.
+    if (a.id && Object.values(erreursInfos).some(Boolean)) {
+      setTente(true)
+      toast.afficher('Complétez les champs signalés du récapitulatif avant d’enregistrer')
+      return
+    }
     setEnvoi('enregistrement')
     try {
       const r = await toutEnregistrer(false)
@@ -432,6 +440,41 @@ function Editeur({ id }: { id?: string }) {
       // Retour à la liste des affiches, où le message de confirmation s'affiche.
       toastApresNavigation(a.statut === 'PUBLIEE' ? `« ${a.nom} » : modifications enregistrées` : `« ${a.nom} » enregistrée en brouillon`)
       navigate('/backoffice/affiches')
+    } catch (e) {
+      toast.afficher(messageErreur(e))
+    } finally {
+      setEnvoi(null)
+    }
+  }
+
+  /**
+   * Fichiers de l'affiche dont le contrôle automatique est terminé mais pas encore validé (import dans
+   * « Fichiers ») : validés d'ici, sans quitter le récapitulatif. C'était l'une des causes d'une affiche
+   * impossible à publier (retours : « statut de l'animation impossible à valider »).
+   */
+  const fichiersAValider = [a.imageId, anim.modeleId, anim.sonId]
+    .map((idFichier) => etat.fichiers.find((f) => f.id === idFichier))
+    .filter((f): f is NonNullable<typeof f> => !!f && f.statutControle === 'EN_COURS' && !!f.controleTermine && (agent || f.proprietaireId === session.partenaireId))
+  async function validerFichiersAffiche() {
+    setEnvoi('validation')
+    try {
+      for (const f of fichiersAValider) await validerFichier(f.id)
+      if (a.id) await enregistrer()
+      toast.afficher(fichiersAValider.length > 1 ? 'Fichiers validés' : 'Fichier validé')
+    } catch (e) {
+      toast.afficher(messageErreur(e))
+    } finally {
+      setEnvoi(null)
+    }
+  }
+
+  /** Active l'animation restée en brouillon (affiche déjà publiée) : le QR code la montre aussitôt. */
+  async function activerAnimation() {
+    setEnvoi('activation')
+    try {
+      const animationId = await enregistrerAnim(true)
+      await enregistrer(animationId)
+      toast.afficher('Animation activée')
     } catch (e) {
       toast.afficher(messageErreur(e))
     } finally {
@@ -761,14 +804,14 @@ function Editeur({ id }: { id?: string }) {
                 </div>
                 <div className="bloc-etape">
                   <h3>Après l’animation</h3>
-                  <p className="aide-bloc">La carte de la ville s’ouvre ensuite sur ce lieu, pour inviter le visiteur à s’y rendre.</p>
+                  <p className="aide-bloc">Quand le visiteur termine l’animation, l’application lui présente ce spectacle, puis ouvre la carte de la ville dessus.</p>
                   <div className="grille-champs">
                     <label className={`champ ${tente && erreursInfos.lieu ? 'erreur' : ''}`}>
                       <span className="etiquette">
-                        Lieu à faire découvrir <Mention obligatoire />
+                        Spectacle à faire découvrir <Mention obligatoire />
                       </span>
                       <select value={a.lieuId} onChange={(e) => maj({ lieuId: e.target.value, animationLieuId: undefined })} disabled={lectureSeule}>
-                        <option value="">Choisir un lieu…</option>
+                        <option value="">Choisir un spectacle…</option>
                         {etat.lieux.map((l) => (
                           <option key={l.id} value={l.id}>
                             {l.nom}
@@ -778,16 +821,16 @@ function Editeur({ id }: { id?: string }) {
                       </select>
                       {etat.lieux.length === 0 && (
                         <span className="aide">
-                          Aucun lieu : {agent ? <Link to="/backoffice/lieux">créez-en un</Link> : 'la mairie doit d’abord en créer un'}.
+                          Aucun spectacle : {agent ? <Link to="/backoffice/lieux">créez-en un</Link> : 'la mairie doit d’abord en créer un'}.
                         </span>
                       )}
                     </label>
                     <label className="champ">
                       <span className="etiquette">
-                        Spectacle à mettre en avant <Mention />
+                        Animation mise en avant <Mention />
                       </span>
                       <select value={a.animationLieuId ?? ''} onChange={(e) => maj({ animationLieuId: e.target.value || undefined })} disabled={lectureSeule || !a.lieuId}>
-                        <option value="">{animsDuLieu.length ? 'Aucun' : 'Aucun spectacle dans ce lieu'}</option>
+                        <option value="">{animsDuLieu.length ? 'Aucune' : 'Aucune animation sur ce lieu'}</option>
                         {animsDuLieu.map((x) => (
                           <option key={x.id} value={x.id}>
                             {x.titre}
@@ -841,7 +884,7 @@ function Editeur({ id }: { id?: string }) {
                                   </optgroup>
                                 )}
                                 {animsLieu.length > 0 && (
-                                  <optgroup label="Animations de monument">
+                                  <optgroup label="Animations de spectacle">
                                     {animsLieu.map((x) => (
                                       <option key={x.id} value={x.id}>
                                         {x.titre} — {nomLieu(x.lieuId)}
@@ -953,6 +996,177 @@ function Editeur({ id }: { id?: string }) {
 
             {etape === 5 && (
               <>
+                {/* Formulaire récapitulatif : toute l'affiche, modifiable sur place. Les réglages visuels
+                    (image, atelier, position du QR code) renvoient à leur étape. */}
+                <div className="recap-formulaire">
+                  <fieldset className="bloc-recap">
+                    <legend>
+                      <Icone nom="affiche" taille={16} /> L’affiche
+                    </legend>
+                    <div className="ligne-recap">
+                      {image ? <img src={image} alt="" className="vignette-recap" /> : <span className="vignette-recap vide"><Icone nom="image" taille={20} /></span>}
+                      <div>
+                        <strong>{a.image?.nom ?? 'Aucune image'}</strong>
+                        <small>
+                          {a.image ? `${a.image.largeur} × ${a.image.hauteur} px · ` : ''}impression {a.format ?? 'A3'}
+                        </small>
+                      </div>
+                      <button type="button" className="btn btn-fantome petit" onClick={() => setEtape(1)} disabled={lectureSeule}>
+                        <Icone nom="crayon" taille={13} /> Changer l’image
+                      </button>
+                    </div>
+                    {zonesActives.length > 0 && (
+                      <label className={`champ ${tente && erreurZone ? 'erreur' : ''}`}>
+                        <span className="etiquette">{agent ? 'Emplacement d’affichage' : 'Emplacement souhaité'}</span>
+                        <select value={zone?.id ?? ''} disabled={lectureSeule} onChange={(e) => void choisirZone(e.target.value)}>
+                          <option value="">Choisir un emplacement…</option>
+                          {zonesActives.map((z) => (
+                            <option key={z.id} value={z.id}>
+                              {z.nom} — jusqu’au {z.format}
+                            </option>
+                          ))}
+                        </select>
+                        {!agent && !a.zoneId && a.zoneProposeeId && <span className="aide">En attente de validation par la mairie.</span>}
+                      </label>
+                    )}
+                  </fieldset>
+
+                  <fieldset className="bloc-recap">
+                    <legend>
+                      <Icone nom="crayon" taille={16} /> Ce que lit le visiteur
+                    </legend>
+                    <div className="grille-champs">
+                      <label className={`champ ${tente && erreursInfos.nom ? 'erreur' : ''}`}>
+                        <span className="etiquette">
+                          Nom de l’affiche <Mention obligatoire />
+                        </span>
+                        <input value={a.nom} onChange={(e) => maj({ nom: e.target.value })} maxLength={60} disabled={lectureSeule} />
+                        {tente && erreursInfos.nom && <span className="message-erreur">Donnez un nom à votre affiche.</span>}
+                      </label>
+                      <label className="champ">
+                        <span className="etiquette">
+                          Phrase d’accroche <Mention />
+                        </span>
+                        <input value={a.accroche} onChange={(e) => maj({ accroche: e.target.value })} maxLength={40} disabled={lectureSeule} />
+                      </label>
+                      <label className={`champ pleine ${tente && erreursInfos.texte ? 'erreur' : ''}`}>
+                        <span className="etiquette">
+                          Description <Mention obligatoire />
+                        </span>
+                        <textarea value={a.texte} onChange={(e) => maj({ texte: e.target.value.replace(/https?:\/\/\S+/g, '') })} maxLength={300} rows={3} disabled={lectureSeule} />
+                        {tente && erreursInfos.texte && <span className="message-erreur">Écrivez une courte description.</span>}
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset className="bloc-recap">
+                    <legend>
+                      <Icone nom="calendrier" taille={16} /> Période et spectacle
+                    </legend>
+                    <div className="grille-champs">
+                      <label className="champ">
+                        <span className="etiquette">Début de l’affichage</span>
+                        <input type="date" value={a.debut.slice(0, 10)} onChange={(e) => e.target.value && maj({ debut: `${e.target.value}T00:00:00` })} disabled={lectureSeule} />
+                      </label>
+                      <label className={`champ ${tente && erreursInfos.dates ? 'erreur' : ''}`}>
+                        <span className="etiquette">Fin de l’affichage</span>
+                        <input type="date" value={a.fin.slice(0, 10)} onChange={(e) => e.target.value && maj({ fin: `${e.target.value}T23:59:00` })} disabled={lectureSeule} />
+                        {tente && erreursInfos.dates && <span className="message-erreur">La fin doit être après le début.</span>}
+                      </label>
+                      <label className={`champ ${tente && erreursInfos.lieu ? 'erreur' : ''}`}>
+                        <span className="etiquette">Spectacle à faire découvrir</span>
+                        <select value={a.lieuId} onChange={(e) => maj({ lieuId: e.target.value, animationLieuId: undefined })} disabled={lectureSeule}>
+                          <option value="">Choisir…</option>
+                          {etat.lieux.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.nom}
+                              {l.actif ? '' : ' (masqué sur la carte)'}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="champ">
+                        <span className="etiquette">
+                          Animation mise en avant <Mention />
+                        </span>
+                        <select value={a.animationLieuId ?? ''} onChange={(e) => maj({ animationLieuId: e.target.value || undefined })} disabled={lectureSeule || !a.lieuId}>
+                          <option value="">{animsDuLieu.length ? 'Aucune' : 'Aucune animation sur ce lieu'}</option>
+                          {animsDuLieu.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.titre}
+                              {etatAnim(x)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset className="bloc-recap">
+                    <legend>
+                      <Icone nom="cube" taille={16} /> Animation 3D
+                    </legend>
+                    <dl className="resume-recap">
+                      <div>
+                        <dt>Modèle</dt>
+                        <dd>{fichierModele?.nomOriginal ?? 'Aucun modèle'}</dd>
+                      </div>
+                      <div>
+                        <dt>Son</dt>
+                        <dd>{etat.fichiers.find((f) => f.id === anim.sonId)?.nomOriginal ?? 'Sans son'}</dd>
+                      </div>
+                      <div>
+                        <dt>Durée</dt>
+                        <dd>{anim.dureeS} s</dd>
+                      </div>
+                      <div>
+                        <dt>Statut</dt>
+                        <dd>
+                          {anim.statut === 'PUBLIEE' ? (
+                            <span className="pill pill-green">Active</span>
+                          ) : anim.statut === 'BROUILLON' ? (
+                            <span className="pill pill-amber">{publiee ? 'Désactivée' : 'Activée à la publication'}</span>
+                          ) : (
+                            <span className="pill pill-wine">{anim.statut === 'SUSPENDUE' ? 'Suspendue par la mairie' : 'Retirée'}</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="actions-recap">
+                      <button type="button" className="btn btn-secondaire" onClick={() => setEtape(3)} disabled={lectureSeule}>
+                        <Icone nom="reglages" taille={15} /> Modifier dans l’atelier affiche
+                      </button>
+                      {publiee && anim.id && anim.statut === 'BROUILLON' && animModifiable && (
+                        <button type="button" className="btn btn-primaire" onClick={() => void activerAnimation()} disabled={!!envoi}>
+                          {envoi === 'activation' ? <span className="spinner" /> : <Icone nom="check" taille={15} />} Activer l’animation
+                        </button>
+                      )}
+                    </div>
+                  </fieldset>
+
+                  <fieldset className="bloc-recap">
+                    <legend>
+                      <Icone nom="qr" taille={16} /> QR code
+                    </legend>
+                    <p className={`resume-qr ${qrTropPetit ? 'erreur' : ''}`}>
+                      <strong>{cm(qrCm)} cm</strong> une fois imprimé en {a.format ?? 'A3'} {qrTropPetit ? `(minimum ${QR_MIN_CM} cm)` : ''}
+                    </p>
+                    <label className="case">
+                      <input type="checkbox" checked={qr.fond} onChange={(e) => majQr({ fond: e.target.checked })} disabled={lectureSeule} />
+                      Fond blanc autour du QR code
+                    </label>
+                    <label className="case">
+                      <input type="checkbox" checked={qr.mention} onChange={(e) => majQr({ mention: e.target.checked })} disabled={lectureSeule} />
+                      Mention « Scannez · expérience RA » sous le QR code
+                    </label>
+                    <div className="actions-recap">
+                      <button type="button" className="btn btn-fantome petit" onClick={() => setEtape(4)} disabled={lectureSeule}>
+                        <Icone nom="viseur" taille={14} /> Déplacer ou agrandir le QR code
+                      </button>
+                    </div>
+                  </fieldset>
+                </div>
+
                 <ol className="parcours-publication">
                   <li className={publiee ? 'fait' : pret ? 'actif' : 'bloque'}>
                     <span className="numero">{publiee ? <Icone nom="check" taille={16} /> : 1}</span>
@@ -1012,7 +1226,22 @@ function Editeur({ id }: { id?: string }) {
                   <h3>Avant de publier</h3>
                   <ul className="conditions">
                     {ligneCondition(conditions.compteVerifie, 'Compte vérifié par la mairie', nomProprietaire(etat, a.proprietaireId))}
-                    {ligneCondition(conditions.fichiersConformes, 'Image et modèle 3D vérifiés', 'Vérification automatique des fichiers importés', <Link to="/backoffice/fichiers" className="lien-panneau">Voir les fichiers</Link>)}
+                    {ligneCondition(
+                      conditions.fichiersConformes,
+                      'Image et modèle 3D vérifiés',
+                      fichiersAValider.length
+                        ? `À valider : ${fichiersAValider.map((f) => f.nomOriginal).join(', ')}`
+                        : 'Vérification automatique des fichiers importés',
+                      fichiersAValider.length ? (
+                        <button type="button" className="btn btn-primaire petit" onClick={() => void validerFichiersAffiche()} disabled={lectureSeule || !!envoi}>
+                          {envoi === 'validation' ? <span className="spinner" /> : <Icone nom="check" taille={14} />} Valider
+                        </button>
+                      ) : (
+                        <Link to="/backoffice/fichiers" className="lien-panneau">
+                          Voir les fichiers
+                        </Link>
+                      ),
+                    )}
                     {ligneCondition(conditions.charteAcceptee, 'Charte d’utilisation acceptée', 'Version 1.0', <Link to="/backoffice/charte" className="lien-panneau">Accepter</Link>)}
                     {ligneCondition(
                       conditions.zoneAttribuee,

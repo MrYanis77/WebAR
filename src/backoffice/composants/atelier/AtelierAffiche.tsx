@@ -1,4 +1,4 @@
-// Atelier de l'affiche : le « studio 3D » de l'animation qui sort de l'affiche. D'un côté la vue 3D
+// Atelier affiche : l'atelier 3D de l'animation qui sort de l'affiche. D'un côté la vue 3D
 // (l'affiche au mur, le modèle et ses poignées), de l'autre un seul panneau : les modèles de la scène
 // (avec « + Ajouter un modèle »), trois outils — Déplacer, Tourner, Taille — et les réglages rares,
 // repliés. Plus de parcours en 5 étapes (retours : « pas clair », « écran chargé »). Utilisé dans la
@@ -13,7 +13,7 @@ import { useSession } from '../../session'
 import { ChoixAffiche, useAffichesProposees } from '../ChoixAffiche'
 import { dimensionsAffiche, limiterDecalage, metres, reculMur, type Decalage } from '../sceneApercu'
 import { Curseur, OUTILS_VUE, useAutresAnimationsDuModele, virgule, type Outil } from './OutilsAtelier'
-import { OutilsStudio, ReglagesReplies, RotationStudio, SceneModeles, SectionSon, StudioRedimensionnable } from './StudioPanneau'
+import { PanneauSection, ReglagesReplies, RotationStudio, SceneModeles, SectionOutil, SectionSon, StudioRedimensionnable } from './StudioPanneau'
 import { TAILLE_AFFICHE, VueAffiche3D } from './VueAffiche3D'
 
 const AUCUN_DECALAGE: Decalage = { x: 0, y: 0, z: 0 }
@@ -97,6 +97,9 @@ export default function AtelierAffiche({
   return (
     <StudioRedimensionnable
       compact={compact}
+      atelier="AFFICHE"
+      outils={fichier ? { outil, onOutil: setOutil, desactive: bloque, chargement: !modelePret && !desactive } : undefined}
+      aideVue="Glisser : tourner la vue · Molette : zoomer"
       vue={
         <VueAffiche3D
           affiche={montree}
@@ -117,9 +120,15 @@ export default function AtelierAffiche({
         />
       }
     >
-        {entete}
+        {entete && (
+          <PanneauSection id="animation" titre="Animation" icone="lecture">
+            {entete}
+          </PanneauSection>
+        )}
         {!affiche && (
-          <ChoixAffiche liees={liees} autres={autres} affiche={montree} onAffiche={setAfficheId} formatGabarit={formatGabarit} onFormatGabarit={setFormatGabarit} libelleLiees="Affiches qui utilisent cette animation" />
+          <PanneauSection id="affiche-mur" titre="Affiche au mur" icone="affiche">
+            <ChoixAffiche liees={liees} autres={autres} affiche={montree} onAffiche={setAfficheId} formatGabarit={formatGabarit} onFormatGabarit={setFormatGabarit} libelleLiees="Affiches qui utilisent cette animation" />
+          </PanneauSection>
         )}
         {choixModele && (
           <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} dossierPrioritaire={etat.fichiers.find((f) => f.id === montree?.imageId)?.dossier} />
@@ -127,9 +136,7 @@ export default function AtelierAffiche({
 
         {fichier && (
           <>
-            <OutilsStudio outil={outil} onOutil={setOutil} desactive={bloque} chargement={!modelePret && !desactive} />
-
-            <section className="studio-section corps-studio" aria-live="polite">
+            <SectionOutil outil={outil}>
               {outil === 'position' && (
                 <>
                   <div className="choix-type compact">
@@ -185,7 +192,7 @@ export default function AtelierAffiche({
                   )}
                 </>
               )}
-            </section>
+            </SectionOutil>
           </>
         )}
         {son && <SectionSon>{son}</SectionSon>}
