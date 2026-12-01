@@ -14,7 +14,7 @@ import { chargerUtilisateur, doubleCsrfProtection, sessionMiddleware } from './m
 import { routesAffiches, routesZones } from './modules/affiches.js'
 import { routesAnimations } from './modules/animations.js'
 import { routesAuth } from './modules/auth.js'
-import { routesComptes } from './modules/comptes.js'
+import { routesComptes, routesSuppressionPublique } from './modules/comptes.js'
 import { routesFichiers } from './modules/fichiers.js'
 import { routesLieux } from './modules/lieux.js'
 import { routesModeration } from './modules/moderation.js'
@@ -69,6 +69,7 @@ export function creerApplication() {
   // Routes publiques et connexion : aucun jeton anti-CSRF (pas de session à protéger).
   api.use('/public', routesPublic)
   api.use('/auth', routesAuth)
+  api.use(routesSuppressionPublique)
   // Routes connectées : jeton anti-CSRF obligatoire pour toute modification.
   api.use(doubleCsrfProtection)
   api.use('/fichiers', routesFichiers)

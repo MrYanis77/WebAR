@@ -6,7 +6,7 @@ import { Logo } from '../../commun/Logo'
 import { Altcha } from '../../commun/Altcha'
 import { messageErreur } from '../../commun/api'
 import { motDePasseSecurise, normaliserTelephone } from '../../commun/schemas'
-import { connexion, demanderReinitialisation, inscrirePartenaire, reinitialiserMotDePasse, renvoyerCode, validerCode, verifierDisponibilite } from '../../commun/store'
+import { confirmerSuppressionCompte, connexion, demanderReinitialisation, inscrirePartenaire, reinitialiserMotDePasse, renvoyerCode, validerCode, verifierDisponibilite } from '../../commun/store'
 import { ChampMotDePasse, ChampTelephone, ReglesMotDePasse, telephoneComplet } from '../composants/ChampsCompte'
 
 const emailValide = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e.trim())
@@ -298,6 +298,60 @@ export function PageReinitialisation() {
           </>
         )}
       </form>
+    </CadreAcces>
+  )
+}
+
+/**
+ * Lien du mail « Confirmez la suppression de votre compte » (demande du 01/12) : un dernier bouton, puis le
+ * compte est supprimé et la session fermée.
+ */
+export function PageSuppressionCompte() {
+  const [params] = useSearchParams()
+  const jeton = params.get('jeton') ?? ''
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [envoi, setEnvoi] = useState(false)
+  const [fait, setFait] = useState(false)
+
+  async function confirmer() {
+    setEnvoi(true)
+    setErreur(null)
+    try {
+      await confirmerSuppressionCompte(jeton)
+      setFait(true)
+    } catch (err) {
+      setErreur(messageErreur(err))
+    } finally {
+      setEnvoi(false)
+    }
+  }
+
+  return (
+    <CadreAcces>
+      <div className="carte-acces">
+        <h2>{fait ? 'Compte supprimé' : 'Supprimer votre compte'}</h2>
+        {fait ? (
+          <>
+            <p className="aide-acces">Votre compte Mira a bien été supprimé. Un dernier mail vous le confirme.</p>
+            <Link to="/" className="btn btn-primaire btn-bloc">
+              Retour à l’application
+            </Link>
+          </>
+        ) : !jeton ? (
+          <MessageErreur texte="Lien incomplet : ouvrez le lien reçu par mail, ou refaites la demande depuis « Mon compte »." />
+        ) : (
+          <>
+            <p className="aide-acces">Cette action est définitive : votre compte et vos accès au back-office seront supprimés. Un partenaire perd aussi ses affiches, animations et spectacles.</p>
+            <MessageErreur texte={erreur} />
+            <button type="button" className="btn btn-danger btn-bloc" onClick={() => void confirmer()} disabled={envoi || !!erreur}>
+              {envoi ? 'Suppression…' : 'Supprimer définitivement mon compte'}
+            </button>
+            <Link to="/backoffice" className="btn btn-secondaire btn-bloc">
+              Annuler et garder mon compte
+            </Link>
+          </>
+        )}
+      </div>
     </CadreAcces>
   )
 }

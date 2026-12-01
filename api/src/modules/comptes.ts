@@ -5,7 +5,7 @@ import argon2 from 'argon2'
 import { Router } from 'express'
 import { randomBytes } from 'node:crypto'
 import type { z } from 'zod'
-import { schemaChangementMotDePasse, schemaCompteAdmin, schemaDecisionCompte, schemaMonCompte } from '../../../src/commun/schemas.js'
+import { schemaChangementMotDePasse, schemaCompteAdmin, schemaConfirmationSuppression, schemaDecisionCompte, schemaDemandeSuppression, schemaMonCompte, schemaSuppressionPartenaire } from '../../../src/commun/schemas.js'
 import { config } from '../config.js'
 import { versLocal } from '../dates.js'
 import { prisma } from '../db.js'
@@ -15,6 +15,7 @@ import { journaliser } from '../services/journal.js'
 import { lienApplication, notifierAdresse, notifierCompte } from '../services/notifications.js'
 import { creerLienMotDePasse, hacher, SEPT_JOURS } from '../services/motDePasse.js'
 import { serialiserPartenaire, serialiserUtilisateur } from '../services/serialiser.js'
+import { creerJetonSuppression, lireJetonSuppression, supprimerCompte } from '../services/suppressionCompte.js'
 import { structureExiste } from './auth.js'
 import { idParam } from './outils.js'
 
@@ -256,5 +257,65 @@ routesComptes.put('/compte/mot-de-passe', exigerConnexion, valider(schemaChangem
   await prisma.compte.update({ where: { id: c.id }, data: { mot_de_passe_hash: await hacher(nouveau) } })
   await journaliser(auteur(req), 'MOT_DE_PASSE_MODIFIE', 'Compte', c.id, c.email)
   notifierCompte(c.id, 'Votre mot de passe a été modifié', 'Le mot de passe de votre compte Mira vient d’être modifié depuis « Mon compte ». Si vous n’êtes pas à l’origine de ce changement, contactez immédiatement la mairie.')
+  res.status(204).end()
+})
+
+// ---------------------------------------------------------------- suppression des comptes (demande du 01/12)
+
+/**
+ * Agent ou partenaire : demande de suppression de son propre compte. Le mot de passe est redemandé, puis un
+ * mail envoie le lien de confirmation (valable 1 heure) : rien n'est supprimé avant le clic sur ce lien.
+ */
+routesComptes.post('/compte/suppression', exigerConnexion, valider(schemaDemandeSuppression), async (req, res) => {
+  const { motDePasse } = req.body as z.infer<typeof schemaDemandeSuppression>
+  const c = await prisma.compte.findUniqueOrThrow({ where: { id: req.utilisateur!.compteId } })
+  if (!(await argon2.verify(c.mot_de_passe_hash, motDePasse))) throw new ErreurApi(400, 'Mot de passe incorrect.')
+  // Dernier agent : refusé dès la demande, plutôt qu'au clic sur le lien.
+  if (c.role === 'AGENT' && !(await prisma.compte.count({ where: { role: 'AGENT', statut: 'VERIFIE', id: { not: c.id } } })))
+    throw new ErreurApi(409, 'Vous êtes le dernier agent de la mairie : créez ou vérifiez un autre compte agent avant de supprimer le vôtre.')
+  const jeton = creerJetonSuppression(c.id, c.mot_de_passe_hash)
+  notifierCompte(
+    c.id,
+    'Confirmez la suppression de votre compte Mira',
+    c.role === 'AGENT'
+      ? 'Vous avez demandé la suppression de votre compte agent. Les affiches, animations et fichiers de la Ville que vous avez créés seront confiés à un autre agent.\n\nPour confirmer, ouvrez ce lien (valable 1 heure). Si vous n’êtes pas à l’origine de cette demande, ignorez ce mail et changez votre mot de passe.'
+      : 'Vous avez demandé la suppression de votre compte partenaire. Vos affiches, animations, spectacles et fichiers seront définitivement supprimés : leurs QR codes ne fonctionneront plus.\n\nPour confirmer, ouvrez ce lien (valable 1 heure). Si vous n’êtes pas à l’origine de cette demande, ignorez ce mail et changez votre mot de passe.',
+    { libelle: 'Confirmer la suppression', url: lienApplication(`/backoffice/suppression-compte?jeton=${encodeURIComponent(jeton)}`) },
+  )
+  await journaliser(auteur(req), 'SUPPRESSION_COMPTE_DEMANDEE', 'Compte', c.id, req.utilisateur!.role === 'AGENT' ? c.nom_affiche : req.utilisateur!.structure)
+  res.status(204).end()
+})
+
+/**
+ * Clic sur le lien du mail : le compte est supprimé (la session en cours, si c'est la sienne, est fermée).
+ * Route publique, sans jeton anti-CSRF (le lien s'ouvre souvent sans session) : le jeton signé du mail suffit.
+ */
+export const routesSuppressionPublique = Router()
+routesSuppressionPublique.post('/compte/suppression/confirmer', valider(schemaConfirmationSuppression), async (req, res) => {
+  const c = await lireJetonSuppression((req.body as { jeton: string }).jeton)
+  const supprime = await supprimerCompte(c.id)
+  await journaliser({ compteId: null, libelle: supprime.libelle }, 'SUPPRESSION_COMPTE', 'Compte', c.partenaire?.id ?? c.id, supprime.libelle, { par: 'la personne elle-même' })
+  notifierAdresse(supprime.email, supprime.nom, 'Votre compte Mira est supprimé', 'Votre compte a bien été supprimé, comme vous l’avez demandé. Merci d’avoir utilisé Mira.')
+  if (req.session.compteId === c.id)
+    req.session.destroy(() => {
+      res.clearCookie('mtb.sid')
+      res.status(204).end()
+    })
+  else res.status(204).end()
+})
+
+/** Un agent supprime le compte d'un partenaire, avec un motif envoyé par mail au partenaire. */
+routesComptes.post('/admin/comptes/:id/suppression', exigerRole('AGENT'), valider(schemaSuppressionPartenaire), async (req, res) => {
+  const { motif } = req.body as z.infer<typeof schemaSuppressionPartenaire>
+  const p = await prisma.partenaire.findUnique({ where: { id: idParam(req) } })
+  if (!p) throw introuvable('Partenaire introuvable.')
+  const supprime = await supprimerCompte(p.compte_id)
+  await journaliser(auteur(req), 'SUPPRESSION_COMPTE', 'Compte', p.id, p.nom_structure, { motif })
+  notifierAdresse(
+    supprime.email,
+    supprime.nom,
+    'Votre compte partenaire Mira est supprimé',
+    `La mairie a supprimé votre compte partenaire « ${p.nom_structure} », ainsi que vos affiches, animations et spectacles.\nMotif : ${motif}\n\nPour toute question, contactez la mairie.`,
+  )
   res.status(204).end()
 })

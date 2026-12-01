@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Icone } from '../../commun/Icone'
-import { deciderCompte, useEtat } from '../../commun/store'
+import { deciderCompte, supprimerPartenaire, useEtat } from '../../commun/store'
 import type { Partenaire, StatutCompte } from '../../commun/types'
 import { BadgeStatut, DialogueMotif, EnTetePage, executer, formaterDate, Onglets, Panneau, Recherche, Tiroir, useToast } from '../ui'
 
@@ -14,6 +14,8 @@ export default function PagePartenaires() {
   const [texte, setTexte] = useState('')
   const [detail, setDetail] = useState<Partenaire | null>(null)
   const [dialogue, setDialogue] = useState<{ p: Partenaire; statut: 'REFUSE' | 'SUSPENDU' } | null>(null)
+  /** Partenaire dont l'agent supprime le compte (motif obligatoire, envoyé par mail). */
+  const [aSupprimer, setASupprimer] = useState<Partenaire | null>(null)
   const liste = etat.partenaires
     .filter((p) => filtre === 'tous' || p.statut === filtre)
     .filter((p) => `${p.nomStructure} ${p.secteur} ${p.contactNom}`.toLowerCase().includes(texte.toLowerCase()))
@@ -47,6 +49,9 @@ export default function PagePartenaires() {
           Réactiver
         </button>
       )}
+      <button type="button" className="bo-icone" onClick={() => setASupprimer(p)} aria-label={`Supprimer le compte de ${p.nomStructure}`} title="Supprimer le compte">
+        <Icone nom="poubelle" taille={14} />
+      </button>
     </div>
   )
 
@@ -162,6 +167,23 @@ export default function PagePartenaires() {
         onConfirmer={(motif) => {
           if (dialogue) void executer(toast, () => deciderCompte(dialogue.p.id, dialogue.statut, motif), `${dialogue.p.nomStructure} : décision notifiée par mail`)
           setDialogue(null)
+        }}
+      />
+      <DialogueMotif
+        ouvert={!!aSupprimer}
+        titre={`Supprimer le compte de ${aSupprimer?.nomStructure ?? ''}`}
+        description="Définitif : le compte, ses affiches (leurs QR codes ne fonctionneront plus), ses animations, ses spectacles et ses fichiers sont supprimés. Le partenaire reçoit le motif par mail. Pour une mesure réversible, suspendez plutôt le compte."
+        libelleConfirmer="Supprimer le compte"
+        danger
+        suggestions={['Structure dissoute ou partenariat terminé.', 'Manquements graves et répétés à la charte.', 'Compte créé par erreur ou en double.']}
+        onFermer={() => setASupprimer(null)}
+        onConfirmer={(motif) => {
+          const p = aSupprimer
+          setASupprimer(null)
+          if (p) {
+            if (detail?.id === p.id) setDetail(null)
+            void executer(toast, () => supprimerPartenaire(p.id, motif), `Compte de ${p.nomStructure} supprimé — partenaire prévenu par mail`)
+          }
         }}
       />
       {toast.element}

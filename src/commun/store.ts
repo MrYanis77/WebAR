@@ -325,6 +325,24 @@ export async function deciderCompte(partenaireId: string, statut: StatutCompte, 
   await rafraichir('partenaires', 'decisions', 'journal')
 }
 
+/** Agent : suppression du compte d'un partenaire, avec le motif envoyé par mail. */
+export async function supprimerPartenaire(partenaireId: string, motif: string) {
+  await appelApi(`/admin/comptes/${partenaireId}/suppression`, { methode: 'POST', corps: { motif } })
+  await rafraichir('partenaires', 'utilisateurs', 'affiches', 'animations', 'lieux', 'fichiers', 'zones', 'journal')
+}
+
+/** Demande de suppression de son propre compte : un mail de confirmation est envoyé (rien n'est supprimé encore). */
+export function demanderSuppressionCompte(motDePasse: string) {
+  return appelApi('/compte/suppression', { methode: 'POST', corps: { motDePasse } })
+}
+
+/** Lien du mail de confirmation : le compte est supprimé et la session fermée. */
+export async function confirmerSuppressionCompte(jeton: string) {
+  await appelApi('/compte/suppression/confirmer', { methode: 'POST', corps: { jeton }, publique: true })
+  oublierJetonCsrf()
+  clientRequetes.clear()
+}
+
 export async function accepterCharte() {
   await appelApi('/charte/acceptation', { methode: 'POST' })
   await rafraichir('partenaires', 'charte', 'affiches')

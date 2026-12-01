@@ -3,7 +3,7 @@ import { SECTEURS } from '../../commun/constantes'
 import { Icone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
 import { motDePasseSecurise, normaliserTelephone } from '../../commun/schemas'
-import { changerMotDePasse, majMonCompte, useMonCompte } from '../../commun/store'
+import { changerMotDePasse, demanderSuppressionCompte, majMonCompte, useMonCompte } from '../../commun/store'
 import { ChampMotDePasse, ChampTelephone, ReglesMotDePasse, telephoneComplet, telephoneSansIndicatif } from '../composants/ChampsCompte'
 import { BadgeStatut, EnTetePage, formaterDate, Panneau, useToast } from '../ui'
 
@@ -21,6 +21,8 @@ export default function PageMonCompte() {
   const [mdp, setMdp] = useState({ actuel: '', nouveau: '', confirmation: '' })
   const [erreurMdp, setErreurMdp] = useState<string | null>(null)
   const [envoiMdp, setEnvoiMdp] = useState(false)
+  /** Suppression du compte : mot de passe redemandé, puis mail de confirmation (demande du 01/12). */
+  const [suppression, setSuppression] = useState({ ouverte: false, motDePasse: '', erreur: null as string | null, envoi: false, envoyee: false })
 
   useEffect(() => {
     if (compte)
@@ -170,6 +172,53 @@ export default function PageMonCompte() {
                 </button>
               </div>
             </form>
+          </Panneau>
+
+          <Panneau titre="Supprimer mon compte" sousTitre="Définitif. Un mail de confirmation vous est envoyé avant toute suppression.">
+            <div className="formulaire-compte zone-suppression">
+              <p className="aide-bloc">
+                {partenaire
+                  ? 'Vos affiches, animations, spectacles et fichiers seront supprimés avec votre compte : leurs QR codes ne fonctionneront plus.'
+                  : 'Les affiches, animations et fichiers de la Ville que vous avez créés restent en ligne : ils sont confiés à un autre agent.'}
+              </p>
+              {suppression.envoyee ? (
+                <p className="note-ok" role="status">
+                  <Icone nom="courrier" taille={15} /> Mail envoyé à {compte.email} : ouvrez le lien qu’il contient (valable 1 heure) pour confirmer la suppression.
+                </p>
+              ) : !suppression.ouverte ? (
+                <div className="actions">
+                  <button type="button" className="btn btn-texte-danger" onClick={() => setSuppression({ ...suppression, ouverte: true })}>
+                    <Icone nom="poubelle" taille={15} /> Supprimer mon compte…
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    if (!suppression.motDePasse) return setSuppression({ ...suppression, erreur: 'Saisissez votre mot de passe pour confirmer que c’est bien vous.' })
+                    setSuppression({ ...suppression, envoi: true, erreur: null })
+                    try {
+                      await demanderSuppressionCompte(suppression.motDePasse)
+                      setSuppression({ ouverte: false, motDePasse: '', erreur: null, envoi: false, envoyee: true })
+                    } catch (err) {
+                      setSuppression((x) => ({ ...x, envoi: false, erreur: messageErreur(err) }))
+                    }
+                  }}
+                  noValidate
+                >
+                  <ChampMotDePasse libelle="Votre mot de passe" valeur={suppression.motDePasse} onChange={(motDePasse) => setSuppression({ ...suppression, motDePasse })} autoComplete="current-password" />
+                  {alerte(suppression.erreur)}
+                  <div className="actions">
+                    <button type="button" className="btn btn-fantome" onClick={() => setSuppression({ ...suppression, ouverte: false, motDePasse: '', erreur: null })}>
+                      Annuler
+                    </button>
+                    <button type="submit" className="btn btn-danger" disabled={suppression.envoi}>
+                      {suppression.envoi ? <span className="spinner" /> : <Icone nom="courrier" taille={15} />} Recevoir le mail de confirmation
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </Panneau>
         </div>
       </div>
