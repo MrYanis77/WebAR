@@ -5,12 +5,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icone, type NomIcone } from '../../commun/Icone'
-import { attribuerZone, enregistrerZone, nomProprietaire, type EtatDonnees } from '../../commun/store'
+import { attribuerZone, enregistrerZone, nomProprietaire, supprimerZone, type EtatDonnees } from '../../commun/store'
 import type { Affiche, Zone } from '../../commun/types'
 import CarteZones, { zonePositionnee } from './CarteZones'
 import { ChoixPosition } from './ChoixPosition'
 import { VILLE_ID } from '../session'
-import { BadgeStatut, executer, Interrupteur, Panneau, Tiroir } from '../ui'
+import { BadgeStatut, DialogueSuppression, executer, Interrupteur, Panneau, Tiroir } from '../ui'
 
 /** Formats du plus petit au plus grand (format maximal d'une zone d'affichage). */
 const ORDRE_FORMATS = ['A4', 'A3', 'A2', 'A1', 'A0']
@@ -89,6 +89,8 @@ export function CommentCaMarche({ ouvert, onBasculer }: { ouvert: boolean; onBas
 
 export function OngletZones({ etat, toast, onEditer }: { etat: EtatDonnees; toast: Toast; onEditer: (z: Zone) => void }) {
   const [survol, setSurvol] = useState<string | null>(null)
+  /** Zone dont la suppression est demandée (dialogue de confirmation). */
+  const [aSupprimer, setASupprimer] = useState<Zone | null>(null)
   if (etat.zones.length === 0)
     return (
       <Panneau>
@@ -141,6 +143,9 @@ export function OngletZones({ etat, toast, onEditer }: { etat: EtatDonnees; toas
                   <button type="button" className="btn btn-secondaire petit" onClick={() => onEditer(z)}>
                     <Icone nom="crayon" taille={14} /> Modifier
                   </button>
+                  <button type="button" className="bo-icone" onClick={() => setASupprimer(z)} aria-label={`Supprimer la zone ${z.nom}`} title="Supprimer la zone">
+                    <Icone nom="poubelle" taille={14} />
+                  </button>
                 </div>
                 <div className="liens-zone">
                   <div>
@@ -189,6 +194,16 @@ export function OngletZones({ etat, toast, onEditer }: { etat: EtatDonnees; toas
           })}
         </ul>
       </Panneau>
+      <DialogueSuppression
+        cible={aSupprimer ? `la zone « ${aSupprimer.nom} »` : null}
+        description="Les partenaires ne pourront plus la choisir et leurs demandes sur cette zone sont retirées. Impossible tant qu’une affiche y est collée : changez d’abord sa zone, ou désactivez la zone. La suppression reste inscrite au journal."
+        onFermer={() => setASupprimer(null)}
+        onConfirmer={async () => {
+          const r = await supprimerZone(aSupprimer!.id)
+          if (r.ok) toast.afficher(`Zone « ${aSupprimer!.nom} » supprimée`)
+          return r
+        }}
+      />
     </div>
   )
 }

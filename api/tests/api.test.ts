@@ -527,6 +527,17 @@ describe('Parcours affiche : création, conditions, publication, visiteur, modé
     expect(valide.body.proposePar).toBeUndefined()
   })
 
+  it('un agent supprime une zone d’affichage, sauf si une affiche y est collée (409)', async () => {
+    const libre = await agent.c.post(`${API}/zones`).set('X-CSRF-Token', agent.jeton).send({ nom: 'Zone à supprimer', adresse: 'Rue', format: 'A2', regles: '', active: true }).expect(201)
+    expect((await partenaire.c.delete(`${API}/zones/${libre.body.id}`).set('X-CSRF-Token', partenaire.jeton)).status).toBe(403)
+    await agent.c.delete(`${API}/zones/${libre.body.id}`).set('X-CSRF-Token', agent.jeton).expect(204)
+    expect((await agent.c.get(`${API}/zones`).expect(200)).body.map((z: { id: string }) => z.id)).not.toContain(libre.body.id)
+    // Zone où l'affiche de test est collée : refusée, en nommant l'affiche.
+    const refus = await agent.c.delete(`${API}/zones/${zoneId}`).set('X-CSRF-Token', agent.jeton)
+    expect(refus.status).toBe(409)
+    expect(refus.body.erreur).toMatch(/Festival de test/)
+  })
+
   it('limite les signalements à 5 par heure (429)', async () => {
     const statuts: number[] = []
     for (let i = 0; i < 6; i++) {

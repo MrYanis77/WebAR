@@ -317,3 +317,24 @@ routesZones.post('/:id/refus', exigerRole('AGENT'), valider(schemaRefusZone), as
   )
   res.status(204).end()
 })
+
+/**
+ * Suppression d'une zone d'affichage par un agent. Refusée (409) tant qu'une affiche y est collée : on
+ * change d'abord sa zone, ou l'on désactive la zone. Les simples demandes de partenaires sont retirées.
+ */
+routesZones.delete('/:id', exigerRole('AGENT'), async (req, res) => {
+  const z = await prisma.zone_affichage.findUnique({ where: { id: idParam(req) } })
+  if (!z) throw introuvable('Zone introuvable.')
+  const collees = await prisma.affiche.findMany({ where: { zone_id: z.id }, select: { nom: true } })
+  if (collees.length)
+    throw conflit(
+      `${collees.length > 1 ? 'Les affiches' : 'L’affiche'} ${collees.map((a) => `« ${a.nom} »`).join(', ')} ${collees.length > 1 ? 'sont collées' : 'est collée'} ici : attribuez-leur une autre zone, ou désactivez plutôt cette zone.`,
+    )
+  await prisma.$transaction(async (tx) => {
+    // Demandes de partenaires sur cette zone : retirées (clé étrangère ON DELETE SET NULL, faite ici explicitement).
+    await tx.affiche.updateMany({ where: { zone_proposee_id: z.id }, data: { zone_proposee_id: null } })
+    await tx.zone_affichage.delete({ where: { id: z.id } })
+    await journaliser(auteur(req), 'SUPPRESSION', 'Zone', z.id, z.nom, undefined, tx)
+  })
+  res.status(204).end()
+})

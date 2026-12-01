@@ -493,6 +493,8 @@ async function supprimer(chemin: string, cles: string[]): Promise<ResultatSuppre
 export const supprimerAnimation = (id: string) => supprimer(`/animations/${id}`, ['animations'])
 export const supprimerAffiche = (id: string) => supprimer(`/affiches/${id}`, ['affiches', 'signalements'])
 export const supprimerLieu = (id: string) => supprimer(`/lieux/${id}`, ['lieux'])
+/** Zone d'affichage (agent) : refusée tant qu'une affiche y est collée (le motif est affiché dans le dialogue). */
+export const supprimerZone = (id: string) => supprimer(`/zones/${id}`, ['zones', 'affiches'])
 
 // ---------------------------------------------------------------- affiches et zones
 
