@@ -1882,3 +1882,6 @@ a.probleme-affiche:hover { border-color: var(--amber); background: #f0dfb8; }
 .propositions-zones strong, .propositions-zones small { display: block; }
 .propositions-zones small { margin-top: 2px; color: var(--muted); font-size: 13px; }
 .bloc-zone .proposer-emplacement { margin-top: 10px; }
+
+/* Studio d’assemblage : import d’un nouveau fichier GLB, sous le choix d’un modèle existant. */
+.import-glb-studio { margin-top: 8px; }

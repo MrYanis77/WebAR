@@ -10,7 +10,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { Icone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
-import { assemblerModeles, useEtat } from '../../commun/store'
+import { MODELE_3D_MAX_MO } from '../../commun/constantes'
+import { assemblerModeles, attendreControle, importerFichier, useEtat, validerFichier } from '../../commun/store'
 import type { Fichier } from '../../commun/types'
 import { chargerGlb, eclairer, ModeleAnime, type Eclairage } from '../../visiteur/ra/contenu3d'
 import { useSession } from '../session'
@@ -61,6 +62,9 @@ export default function StudioAssemblage({
   const [usage, setUsage] = useState<'AFFICHE' | 'LIEU'>(scene?.usage ?? depart?.usage ?? (agent ? 'LIEU' : 'AFFICHE'))
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
+  /** Import d'un nouveau fichier GLB depuis l'ordinateur : étape en cours (envoi, contrôle). */
+  const [importEnCours, setImportEnCours] = useState<string | null>(null)
+  const entreeGlb = useRef<HTMLInputElement>(null)
   const nomPropose = elements.map((e) => nomSansExtension(e.fichier)).join(' + ')
 
   const conteneur = useRef<HTMLDivElement>(null)
@@ -309,7 +313,33 @@ export default function StudioAssemblage({
     setElements((l) => [...l, { cle, fichier: f, taille: 1 }])
     setSelection(cle)
   }
+  /**
+   * Nouveau modèle importé depuis l'ordinateur (retour : « on ne peut pas importer d'autre modèle GLB ») :
+   * envoi, contrôle automatique, validation, puis il est posé dans la scène comme un modèle choisi.
+   */
+  async function importerGlb(fichier: File) {
+    setErreur(null)
+    if (!/\.glb$/i.test(fichier.name)) return setErreur('Le modèle 3D doit être un fichier GLB (glTF 2.0 binaire).')
+    if (fichier.size > MODELE_3D_MAX_MO * 1_000_000) return setErreur(`« ${fichier.name} » dépasse ${MODELE_3D_MAX_MO} Mo.`)
+    try {
+      setImportEnCours('Envoi du fichier…')
+      const cree = await importerFichier(fichier, usage, (p) => setImportEnCours(`Envoi du fichier… ${Math.round(p * 100)} %`))
+      setImportEnCours('Contrôle automatique…')
+      const controle = await attendreControle(cree.id, 5 * 60_000)
+      if (controle.statutControle === 'REFUSE') throw new Error(`« ${fichier.name} » refusé : ${controle.raisonRefus ?? 'fichier non conforme'}.`)
+      if (controle.statutControle !== 'CONFORME') await validerFichier(cree.id)
+      const cle = crypto.randomUUID()
+      setElements((l) => [...l, { cle, fichier: { ...controle, statutControle: 'CONFORME' }, taille: 1 }])
+      setSelection(cle)
+    } catch (e) {
+      setErreur(messageErreur(e))
+    } finally {
+      setImportEnCours(null)
+    }
+  }
+
   const choixAjout = (
+    <>
     <label className="ajout-studio">
       <span className="icone-ajout" aria-hidden="true">
         <Icone nom="plus" taille={18} epaisseur={2.4} />
@@ -324,6 +354,21 @@ export default function StudioAssemblage({
         ))}
       </select>
     </label>
+    <button type="button" className="btn btn-secondaire btn-bloc import-glb-studio" onClick={() => entreeGlb.current?.click()} disabled={elements.length >= 12 || envoi || !!importEnCours}>
+      {importEnCours ? <span className="spinner" /> : <Icone nom="import" taille={16} />} {importEnCours ?? 'Importer un fichier GLB…'}
+    </button>
+    <input
+      ref={entreeGlb}
+      type="file"
+      hidden
+      accept=".glb,model/gltf-binary"
+      onChange={(ev) => {
+        const fichier = ev.target.files?.[0]
+        ev.target.value = ''
+        if (fichier) void importerGlb(fichier)
+      }}
+    />
+    </>
   )
 
   // Depuis un atelier (« Ajouter un modèle à la scène ») : une fenêtre posée sur l'atelier, qui reste visible
