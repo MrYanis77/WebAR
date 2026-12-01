@@ -1,5 +1,5 @@
-// Suppression d'un compte (demande du 01/12) : chacun supprime son propre compte après confirmation par
-// mail ; un agent supprime le compte d'un partenaire avec un motif.
+// Suppression d'un compte (demande du 01/12) : chacun supprime son propre compte depuis l'application (mot
+// de passe redemandé, mail de confirmation ensuite) ; un agent supprime le compte d'un partenaire avec un motif.
 //
 // · Partenaire : ses affiches, animations, spectacles, emplacements proposés et fichiers sont supprimés avec
 //   lui (fichiers effacés du disque). Si un contenu de la Ville (ou d'un autre partenaire) s'appuie encore
@@ -7,48 +7,10 @@
 // · Agent : les contenus de la Ville qu'il a créés et ses décisions passent à un autre agent ; le dernier
 //   agent vérifié ne peut pas supprimer son compte (la mairie garderait un back-office sans agent).
 // Le journal garde la trace (auteur vidé par la base, libellé conservé).
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import { rm } from 'node:fs/promises'
-import { config } from '../config.js'
 import { prisma } from '../db.js'
-import { conflit, ErreurApi, introuvable } from '../erreurs.js'
+import { conflit, introuvable } from '../erreurs.js'
 import { cheminAbsolu } from './stockage.js'
-
-/** Durée de validité du lien de confirmation envoyé par mail. */
-export const VALIDITE_LIEN_SUPPRESSION_MS = 60 * 60 * 1000
-
-const signer = (charge: string) => createHmac('sha256', config.secretSession).update(`suppression-compte:${charge}`).digest('base64url')
-
-/**
- * Jeton du lien de confirmation : compte, échéance et empreinte du mot de passe actuel, signés (HMAC). Il
- * n'est pas stocké : il devient caduc à l'échéance, si le mot de passe change, et une fois le compte supprimé.
- */
-export function creerJetonSuppression(compteId: number, motDePasseHash: string, maintenant = Date.now()) {
-  const charge = Buffer.from(JSON.stringify({ c: compteId, e: maintenant + VALIDITE_LIEN_SUPPRESSION_MS, m: empreinte(motDePasseHash) })).toString('base64url')
-  return `${charge}.${signer(charge)}`
-}
-
-const empreinte = (hash: string) => createHmac('sha256', config.secretSession).update(hash).digest('base64url').slice(0, 16)
-
-/** Compte visé par un jeton valide ; erreur 400 sinon (lien modifié, expiré ou déjà utilisé). */
-export async function lireJetonSuppression(jeton: string) {
-  const invalide = () => new ErreurApi(400, 'Ce lien de suppression n’est plus valable : refaites la demande depuis « Mon compte ».')
-  const [charge, signature] = jeton.split('.')
-  if (!charge || !signature) throw invalide()
-  const attendue = Buffer.from(signer(charge))
-  const recue = Buffer.from(signature)
-  if (attendue.length !== recue.length || !timingSafeEqual(attendue, recue)) throw invalide()
-  let d: { c: number; e: number; m: string }
-  try {
-    d = JSON.parse(Buffer.from(charge, 'base64url').toString('utf8'))
-  } catch {
-    throw invalide()
-  }
-  if (!Number.isInteger(d.c) || typeof d.e !== 'number' || d.e < Date.now()) throw invalide()
-  const c = await prisma.compte.findUnique({ where: { id: d.c }, include: { partenaire: true } })
-  if (!c || empreinte(c.mot_de_passe_hash) !== d.m) throw invalide()
-  return c
-}
 
 /** Supprime un compte et ce qui lui appartient ; renvoie de quoi prévenir la personne (adresse, nom). */
 export async function supprimerCompte(compteId: number) {

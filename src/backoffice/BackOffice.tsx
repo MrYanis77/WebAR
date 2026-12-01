@@ -6,7 +6,7 @@ import { deconnexion, marquerNotificationsLues, supprimerNotifications, useEtat,
 import type { Role, Session } from '../commun/types'
 import './backoffice.css'
 import { signalementsDuPartenaire } from './session'
-import { PageConnexion, PageInscription, PageMotDePasseOublie, PageReinitialisation, PageSuppressionCompte } from './pages/Acces'
+import { PageConnexion, PageInscription, PageMotDePasseOublie, PageReinitialisation } from './pages/Acces'
 import PageComptes from './pages/PageComptes'
 import PageMonCompte from './pages/PageMonCompte'
 import PageAffiches from './pages/PageAffiches'
@@ -422,7 +422,6 @@ export default function BackOffice() {
       <Route path="inscription" element={<PageInscription />} />
       <Route path="mot-de-passe-oublie" element={<PageMotDePasseOublie />} />
       <Route path="reinitialisation" element={<PageReinitialisation />} />
-      <Route path="suppression-compte" element={<PageSuppressionCompte />} />
       <Route path="mon-compte" element={<Protegee><PageMonCompte /></Protegee>} />
       <Route path="comptes" element={<Protegee role="AGENT"><PageComptes /></Protegee>} />
       <Route index element={<Protegee><PageTableauDeBord /></Protegee>} />

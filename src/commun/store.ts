@@ -331,14 +331,9 @@ export async function supprimerPartenaire(partenaireId: string, motif: string) {
   await rafraichir('partenaires', 'utilisateurs', 'affiches', 'animations', 'lieux', 'fichiers', 'zones', 'journal')
 }
 
-/** Demande de suppression de son propre compte : un mail de confirmation est envoyé (rien n'est supprimé encore). */
-export function demanderSuppressionCompte(motDePasse: string) {
-  return appelApi('/compte/suppression', { methode: 'POST', corps: { motDePasse } })
-}
-
-/** Lien du mail de confirmation : le compte est supprimé et la session fermée. */
-export async function confirmerSuppressionCompte(jeton: string) {
-  await appelApi('/compte/suppression/confirmer', { methode: 'POST', corps: { jeton }, publique: true })
+/** Suppression de son propre compte (mot de passe redemandé) : la session est fermée, un mail la confirme ensuite. */
+export async function supprimerMonCompte(motDePasse: string) {
+  await appelApi('/compte/suppression', { methode: 'POST', corps: { motDePasse } })
   oublierJetonCsrf()
   clientRequetes.clear()
 }

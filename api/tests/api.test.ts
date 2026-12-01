@@ -8,7 +8,6 @@ import { NOM_ANIMATION_COMBINEE } from '../../src/commun/constantes.js'
 import { prisma } from '../src/db.js'
 import { attendreTraitements } from '../src/services/file.js'
 import { origineQr } from '../src/traitements/genererPDF.js'
-import { creerJetonSuppression } from '../src/services/suppressionCompte.js'
 import { ALTCHA_TEST, app, connecterAgent, creerAgent, dernierCode, connecterPartenaire, dateLocale, genererGlb, genererMp3, genererPng, importer, MOT_DE_PASSE, type Client } from './outils.js'
 
 const API = '/api/v1'
@@ -565,27 +564,16 @@ describe('Parcours affiche : création, conditions, publication, visiteur, modé
 })
 
 describe('Suppression des comptes (demande du 01/12)', () => {
-  it('un partenaire supprime son compte après confirmation par mail ; le lien ne sert qu’une fois', async () => {
+  it('un partenaire supprime son compte dans l’application (mot de passe redemandé) ; ses contenus partent avec lui', async () => {
     const p = await connecterPartenaire(agent)
     const image = await importer(p.c, p.jeton, await genererPng(), 'a-supprimer.png')
     expect((await p.c.post(`${API}/compte/suppression`).set('X-CSRF-Token', p.jeton).send({ motDePasse: 'faux' })).status).toBe(400)
-    await p.c.post(`${API}/compte/suppression`).set('X-CSRF-Token', p.jeton).send({ motDePasse: MOT_DE_PASSE }).expect(204)
-    // Rien n'est supprimé avant le clic sur le lien du mail.
     expect(await prisma.compte.findUnique({ where: { id: p.compteId } })).not.toBeNull()
-    const c = await prisma.compte.findUniqueOrThrow({ where: { id: p.compteId } })
-    const jeton = creerJetonSuppression(c.id, c.mot_de_passe_hash)
-    expect((await p.c.post(`${API}/compte/suppression/confirmer`).set('X-CSRF-Token', p.jeton).send({ jeton: `${jeton}x` })).status).toBe(400)
-    await p.c.post(`${API}/compte/suppression/confirmer`).set('X-CSRF-Token', p.jeton).send({ jeton }).expect(204)
+    await p.c.post(`${API}/compte/suppression`).set('X-CSRF-Token', p.jeton).send({ motDePasse: MOT_DE_PASSE }).expect(204)
     expect(await prisma.compte.findUnique({ where: { id: p.compteId } })).toBeNull()
     expect(await prisma.fichier.findUnique({ where: { id: Number(image.corps.id) } })).toBeNull()
-    expect((await agent.c.post(`${API}/compte/suppression/confirmer`).set('X-CSRF-Token', agent.jeton).send({ jeton })).status).toBe(400)
-  })
-
-  it('un lien expiré est refusé', async () => {
-    const p = await connecterPartenaire(agent)
-    const c = await prisma.compte.findUniqueOrThrow({ where: { id: p.compteId } })
-    const jeton = creerJetonSuppression(c.id, c.mot_de_passe_hash, Date.now() - 2 * 60 * 60 * 1000)
-    expect((await agent.c.post(`${API}/compte/suppression/confirmer`).set('X-CSRF-Token', agent.jeton).send({ jeton })).status).toBe(400)
+    // Session fermée.
+    expect((await p.c.get(`${API}/compte`)).status).toBe(401)
   })
 
   it('un agent supprime le compte d’un partenaire avec un motif ; un partenaire ne le peut pas', async () => {
@@ -595,9 +583,8 @@ describe('Suppression des comptes (demande du 01/12)', () => {
     expect((await agent.c.post(`${API}/admin/comptes/${p.partenaireId}/suppression`).set('X-CSRF-Token', agent.jeton).send({ motif: '' })).status).toBe(400)
     await agent.c.post(`${API}/admin/comptes/${p.partenaireId}/suppression`).set('X-CSRF-Token', agent.jeton).send({ motif: 'Partenariat terminé' }).expect(204)
     expect(await prisma.compte.findUnique({ where: { id: p.compteId } })).toBeNull()
-    // Sa session est fermée d'elle-même.
     expect((await p.c.get(`${API}/compte`)).status).toBe(401)
-    // La suspension avec motif reste possible pour un partenaire existant.
+    // La suspension avec motif reste possible.
     const s = await agent.c.patch(`${API}/admin/comptes/${autre.partenaireId}`).set('X-CSRF-Token', agent.jeton).send({ statut: 'SUSPENDU', motif: 'Manquements à la charte' }).expect(200)
     expect(s.body.statut).toBe('SUSPENDU')
   })
@@ -606,10 +593,8 @@ describe('Suppression des comptes (demande du 01/12)', () => {
     const a = await connecterAgent()
     const image = await importer(a.c, a.jeton, await genererPng(), 'ville.png')
     await a.c.post(`${API}/compte/suppression`).set('X-CSRF-Token', a.jeton).send({ motDePasse: MOT_DE_PASSE }).expect(204)
-    const c = await prisma.compte.findUniqueOrThrow({ where: { id: a.compte.id } })
-    await a.c.post(`${API}/compte/suppression/confirmer`).set('X-CSRF-Token', a.jeton).send({ jeton: creerJetonSuppression(c.id, c.mot_de_passe_hash) }).expect(204)
-    expect(await prisma.compte.findUnique({ where: { id: c.id } })).toBeNull()
+    expect(await prisma.compte.findUnique({ where: { id: a.compte.id } })).toBeNull()
     const f = await prisma.fichier.findUniqueOrThrow({ where: { id: Number(image.corps.id) } })
-    expect(f.proprietaire_id).not.toBe(c.id)
+    expect(f.proprietaire_id).not.toBe(a.compte.id)
   })
 })

@@ -93,10 +93,8 @@ export const schemaMonCompte = z.object({
   /** Obligatoire pour changer d'adresse e-mail. */
   motDePasseActuel: z.string().max(200).optional(),
 })
-/** Demande de suppression de son compte : le mot de passe est redemandé, puis un mail de confirmation part. */
+/** Suppression de son propre compte : le mot de passe est redemandé ; un mail confirme ensuite la suppression. */
 export const schemaDemandeSuppression = z.object({ motDePasse: z.string().min(1, 'Mot de passe obligatoire').max(200) })
-/** Lien du mail de confirmation : jeton signé (voir api/src/services/suppressionCompte.ts). */
-export const schemaConfirmationSuppression = z.object({ jeton: z.string().min(10).max(1000) })
 /** Suppression du compte d'un partenaire par un agent : motif obligatoire, envoyé au partenaire. */
 export const schemaSuppressionPartenaire = z.object({ motif: z.string().trim().min(5, 'Motif de 5 caractères minimum.').max(500) })
 

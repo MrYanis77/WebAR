@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { SECTEURS } from '../../commun/constantes'
 import { Icone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
 import { motDePasseSecurise, normaliserTelephone } from '../../commun/schemas'
-import { changerMotDePasse, demanderSuppressionCompte, majMonCompte, useMonCompte } from '../../commun/store'
+import { changerMotDePasse, majMonCompte, supprimerMonCompte, useMonCompte } from '../../commun/store'
 import { ChampMotDePasse, ChampTelephone, ReglesMotDePasse, telephoneComplet, telephoneSansIndicatif } from '../composants/ChampsCompte'
 import { BadgeStatut, EnTetePage, formaterDate, Panneau, useToast } from '../ui'
 
@@ -21,8 +22,9 @@ export default function PageMonCompte() {
   const [mdp, setMdp] = useState({ actuel: '', nouveau: '', confirmation: '' })
   const [erreurMdp, setErreurMdp] = useState<string | null>(null)
   const [envoiMdp, setEnvoiMdp] = useState(false)
-  /** Suppression du compte : mot de passe redemandé, puis mail de confirmation (demande du 01/12). */
-  const [suppression, setSuppression] = useState({ ouverte: false, motDePasse: '', erreur: null as string | null, envoi: false, envoyee: false })
+  /** Suppression du compte dans l'application : mot de passe et case de confirmation, mail ensuite (demande du 01/12). */
+  const [suppression, setSuppression] = useState({ ouverte: false, motDePasse: '', compris: false, erreur: null as string | null, envoi: false })
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (compte)
@@ -174,18 +176,14 @@ export default function PageMonCompte() {
             </form>
           </Panneau>
 
-          <Panneau titre="Supprimer mon compte" sousTitre="Définitif. Un mail de confirmation vous est envoyé avant toute suppression.">
+          <Panneau titre="Supprimer mon compte" sousTitre="Définitif : votre compte est supprimé aussitôt, puis un mail vous le confirme.">
             <div className="formulaire-compte zone-suppression">
               <p className="aide-bloc">
                 {partenaire
                   ? 'Vos affiches, animations, spectacles et fichiers seront supprimés avec votre compte : leurs QR codes ne fonctionneront plus.'
                   : 'Les affiches, animations et fichiers de la Ville que vous avez créés restent en ligne : ils sont confiés à un autre agent.'}
               </p>
-              {suppression.envoyee ? (
-                <p className="note-ok" role="status">
-                  <Icone nom="courrier" taille={15} /> Mail envoyé à {compte.email} : ouvrez le lien qu’il contient (valable 1 heure) pour confirmer la suppression.
-                </p>
-              ) : !suppression.ouverte ? (
+              {!suppression.ouverte ? (
                 <div className="actions">
                   <button type="button" className="btn btn-texte-danger" onClick={() => setSuppression({ ...suppression, ouverte: true })}>
                     <Icone nom="poubelle" taille={15} /> Supprimer mon compte…
@@ -196,10 +194,11 @@ export default function PageMonCompte() {
                   onSubmit={async (e) => {
                     e.preventDefault()
                     if (!suppression.motDePasse) return setSuppression({ ...suppression, erreur: 'Saisissez votre mot de passe pour confirmer que c’est bien vous.' })
+                    if (!suppression.compris) return setSuppression({ ...suppression, erreur: 'Cochez la case pour confirmer que la suppression est définitive.' })
                     setSuppression({ ...suppression, envoi: true, erreur: null })
                     try {
-                      await demanderSuppressionCompte(suppression.motDePasse)
-                      setSuppression({ ouverte: false, motDePasse: '', erreur: null, envoi: false, envoyee: true })
+                      await supprimerMonCompte(suppression.motDePasse)
+                      navigate('/backoffice/connexion', { replace: true, state: { info: `Votre compte est supprimé. Un mail de confirmation a été envoyé à ${compte.email}.` } })
                     } catch (err) {
                       setSuppression((x) => ({ ...x, envoi: false, erreur: messageErreur(err) }))
                     }
@@ -207,13 +206,17 @@ export default function PageMonCompte() {
                   noValidate
                 >
                   <ChampMotDePasse libelle="Votre mot de passe" valeur={suppression.motDePasse} onChange={(motDePasse) => setSuppression({ ...suppression, motDePasse })} autoComplete="current-password" />
+                  <label className="case">
+                    <input type="checkbox" checked={suppression.compris} onChange={(e) => setSuppression({ ...suppression, compris: e.target.checked })} />
+                    Je comprends que mon compte sera supprimé définitivement, sans retour possible.
+                  </label>
                   {alerte(suppression.erreur)}
                   <div className="actions">
-                    <button type="button" className="btn btn-fantome" onClick={() => setSuppression({ ...suppression, ouverte: false, motDePasse: '', erreur: null })}>
+                    <button type="button" className="btn btn-fantome" onClick={() => setSuppression({ ...suppression, ouverte: false, motDePasse: '', compris: false, erreur: null })}>
                       Annuler
                     </button>
                     <button type="submit" className="btn btn-danger" disabled={suppression.envoi}>
-                      {suppression.envoi ? <span className="spinner" /> : <Icone nom="courrier" taille={15} />} Recevoir le mail de confirmation
+                      {suppression.envoi ? <span className="spinner" /> : <Icone nom="poubelle" taille={15} />} Supprimer définitivement mon compte
                     </button>
                   </div>
                 </form>
