@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { Icone } from '../../commun/Icone'
-import { alerteAnimationAffiche, animationActive, nomProprietaire, publiable, reglePublication, supprimerAffiche, useEtat } from '../../commun/store'
+import { alerteDatesSpectacle, alerteStatutAnimation, animationActive, nomProprietaire, publiable, reglePublication, spectacleDeReference, supprimerAffiche, useEtat } from '../../commun/store'
 import { AfficheAvecQr, QR_DEFAUT } from '../../commun/AfficheQr'
 import type { Affiche, Animation } from '../../commun/types'
 import { peutCreer, useSession } from '../session'
@@ -14,15 +14,21 @@ function Miniature({ affiche }: { affiche: Affiche }) {
   return <AfficheAvecQr image={image} ratio={ratio} code={affiche.codeQr} qr={affiche.qr ?? QR_DEFAUT} nom={affiche.nom} className="miniature" />
 }
 
-/** Le problème de l'animation, en quelques mots (pastille de la carte de l'affiche). */
-function resumeProbleme(anim: Animation | undefined, a: Affiche) {
-  if (!anim) return 'Animation absente'
-  if (anim.statut === 'SUSPENDUE') return 'Animation suspendue'
-  if (anim.statut === 'RETIREE') return 'Animation retirée'
-  if (anim.statut !== 'PUBLIEE') return 'Animation désactivée'
-  if (anim.fin && new Date(anim.fin) < new Date(a.fin)) return 'Animation finie trop tôt'
-  if (new Date(anim.debut) > new Date(a.debut)) return 'Animation commence trop tard'
-  return 'Animation à corriger'
+/**
+ * Problème d'une affiche, en quelques mots, et la page qui le règle (audit du 01/12 : le lien menait à
+ * l'atelier affiche, sans rapport avec un problème de dates). Statut de l'animation : récapitulatif, où
+ * « Activer l'animation » la réactive ; animation suspendue : atelier, pour en choisir une autre ; dates
+ * du spectacle : page des textes et dates, où l'affiche reprend les dates du spectacle.
+ */
+function problemeAffiche(anim: Animation | undefined, a: Affiche, spectacle: Animation | undefined): { resume: string; detail: string; etape: number } | null {
+  const statut = a.statut === 'BROUILLON' && anim?.statut === 'BROUILLON' ? null : alerteStatutAnimation(anim)
+  if (statut && anim) {
+    const suspendue = anim.statut === 'SUSPENDUE' || anim.statut === 'RETIREE'
+    return { resume: suspendue ? `Animation ${anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'}` : 'Animation désactivée', detail: statut, etape: suspendue ? 3 : 5 }
+  }
+  const dates = alerteDatesSpectacle(spectacle, a)
+  if (dates && spectacle) return { resume: spectacle.fin && new Date(spectacle.fin) < new Date(a.fin) ? 'Spectacle fini avant l’affiche' : 'Spectacle pas encore commencé', detail: dates, etape: 2 }
+  return null
 }
 
 export default function PageAffiches() {
@@ -88,7 +94,9 @@ export default function PageAffiches() {
               // Affiche en brouillon dont l'animation est aussi en brouillon : elles seront activées
               // ensemble à la publication, rien à vérifier (l'alerte inquiétait sans raison).
               const anim = animationDe(a)
-              const alerte = a.statut === 'BROUILLON' && anim?.statut === 'BROUILLON' ? null : alerteAnimationAffiche(anim, a)
+              const probleme = problemeAffiche(anim, a, spectacleDeReference(a, etat.animations))
+              /** Affiche d'un partenaire vue par un agent : consultée, jamais modifiée ni supprimée (audit du 01/12). */
+              const partenaire = agent && a.proprietaireId !== 'ville'
               return (
                 <article key={a.id} className="carte-affiche">
                   <button type="button" className="miniature-affiche" onClick={() => navigate(`/backoffice/affiches/${a.id}`)} aria-label={`Ouvrir ${a.nom}`}>
@@ -100,14 +108,29 @@ export default function PageAffiches() {
                       <span className={`pill ${publiable(c) ? 'pill-green' : 'pill-amber'}`} title="Conditions de publication">
                         {n}/4 conditions
                       </span>
-                      {/* Le problème est nommé, et le lien ouvre directement l'animation à corriger (studio),
-                          avec l'explication et l'action qui le règle (audit du 01/12). */}
-                      {alerte && (
-                        <Link to={`/backoffice/affiches/${a.id}`} state={{ etape: 3, probleme: alerte }} className="pill pill-amber" title={`${alerte} Cliquez pour corriger.`}>
-                          <Icone nom="alerte" taille={12} /> {resumeProbleme(anim, a)} · corriger
-                        </Link>
+                      {partenaire && (
+                        <span className="pill pill-partenaire" title={`Affiche proposée par ${nomProprietaire(etat, a.proprietaireId)}`}>
+                          <Icone nom="utilisateurs" taille={12} /> Partenaire
+                        </span>
                       )}
                     </div>
+                    {/* Le problème est nommé en entier (le texte ne déborde plus) et le bouton « Corriger » ouvre
+                        la page qui le règle, avec l'explication (audit du 01/12). */}
+                    {probleme &&
+                      (partenaire ? (
+                        <p className="probleme-affiche" title={probleme.detail}>
+                          <Icone nom="alerte" taille={14} />
+                          <span>{probleme.resume}</span>
+                        </p>
+                      ) : (
+                        <Link to={`/backoffice/affiches/${a.id}`} state={{ etape: probleme.etape, probleme: probleme.detail }} className="probleme-affiche" title={probleme.detail}>
+                          <Icone nom="alerte" taille={14} />
+                          <span>{probleme.resume}</span>
+                          <strong>
+                            Corriger <Icone nom="droite" taille={13} />
+                          </strong>
+                        </Link>
+                      ))}
                     <h3>{a.nom}</h3>
                     <p>{agent ? nomProprietaire(etat, a.proprietaireId) : a.accroche}</p>
                     <dl>
@@ -130,14 +153,20 @@ export default function PageAffiches() {
                       <Link to={`/backoffice/affiches/${a.id}/voir`} className="lien-panneau" title="Affiche en plein écran, QR code à scanner avec un téléphone">
                         <Icone nom="qr" taille={14} /> Voir l’affiche
                       </Link>
-                      <span className="actions-carte">
-                        <button type="button" className="supprimer" onClick={() => setASupprimer(a)} aria-label={`Supprimer ${a.nom}`} title="Supprimer">
-                          <Icone nom="poubelle" taille={14} />
-                        </button>
+                      {partenaire ? (
                         <Link to={`/backoffice/affiches/${a.id}`} className="lien-panneau">
-                          <Icone nom="crayon" taille={13} /> Modifier
+                          <Icone nom="oeil" taille={13} /> Examiner
                         </Link>
-                      </span>
+                      ) : (
+                        <span className="actions-carte">
+                          <button type="button" className="supprimer" onClick={() => setASupprimer(a)} aria-label={`Supprimer ${a.nom}`} title="Supprimer">
+                            <Icone nom="poubelle" taille={14} />
+                          </button>
+                          <Link to={`/backoffice/affiches/${a.id}`} className="lien-panneau">
+                            <Icone nom="crayon" taille={13} /> Modifier
+                          </Link>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </article>

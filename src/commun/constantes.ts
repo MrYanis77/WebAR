@@ -64,6 +64,7 @@ export function reglagesComplets(r?: Partial<import('./types').Reglages3D>): imp
     hauteur: r?.hauteur ?? REGLAGES_3D_DEFAUT.hauteur,
     vitesse: r?.vitesse ?? REGLAGES_3D_DEFAUT.vitesse,
     luminosite: r?.luminosite ?? REGLAGES_3D_DEFAUT.luminosite,
+    ...(r?.clipsInactifs?.length ? { clipsInactifs: [...r.clipsInactifs] } : {}),
   }
 }
 

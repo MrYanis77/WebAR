@@ -152,6 +152,8 @@ export default function ApercuAnimationAffiche({
         const taille = Math.min(h * reglage.taille, reglage.position === 'dessus' ? 0.9 : 1.9)
         modele.racine.scale.setScalar(taille)
         modele.racine.position.y = reglage.position === 'dessus' ? h / 2 - 0.05 : -taille / 2
+        // Devant : tout le modèle en avant de l'affiche, comme dans l'application visiteur (poseSurCible).
+        modele.racine.position.z = reglage.position === 'dessus' ? 0.1 * h : 0.08 * h + taille / 2
         // Déplacement autour de l'affiche (mètres), à l'échelle de l'image imprimée au format choisi.
         if (reglage.decalage) {
           const k = h / geometrieAffiche(format, ratio * 1000, 1000).imageH

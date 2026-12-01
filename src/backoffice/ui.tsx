@@ -439,13 +439,17 @@ export function SectionRecap({
   alerte,
   bouton,
   onOuvrir,
+  action,
 }: {
   icone: NomIcone
   titre: string
   lignes: [string, string][]
   alerte?: string
-  bouton: string
-  onOuvrir: () => void
+  /** Bouton qui ouvre la page de la section ; absent en lecture seule (affiche d'un partenaire vue par un agent). */
+  bouton?: string
+  onOuvrir?: () => void
+  /** Action supplémentaire (ex. « Activer l'animation »), sous le bouton principal. */
+  action?: ReactNode
 }) {
   return (
     <section className={`section-recap ${alerte ? 'a-corriger' : ''}`}>
@@ -468,9 +472,16 @@ export function SectionRecap({
           </p>
         )}
       </div>
-      <button type="button" className="btn btn-secondaire petit" onClick={onOuvrir}>
-        <Icone nom={icone === 'cube' ? 'cube' : 'crayon'} taille={13} /> {bouton}
-      </button>
+      {(bouton || action) && (
+        <div className="actions-section-recap">
+          {bouton && onOuvrir && (
+            <button type="button" className="btn btn-secondaire petit" onClick={onOuvrir}>
+              <Icone nom={icone === 'cube' ? 'cube' : 'crayon'} taille={13} /> {bouton}
+            </button>
+          )}
+          {action}
+        </div>
+      )}
     </section>
   )
 }

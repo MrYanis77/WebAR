@@ -165,6 +165,9 @@ export const schemaZone = z.object({
   active: z.boolean(),
 })
 
+/** Refus d'un emplacement d'affichage proposé par un partenaire : motif obligatoire. */
+export const schemaRefusZone = z.object({ motif: z.string().trim().min(5, 'Motif de 5 caractères minimum.').max(500) })
+
 const angle = z.number().min(-180).max(180)
 export const schemaReglages3D = z.object({
   rotation: z.object({ x: angle, y: angle, z: angle }),
@@ -172,6 +175,8 @@ export const schemaReglages3D = z.object({
   hauteur: z.number().min(-1).max(1),
   vitesse: z.number().min(0.1).max(4),
   luminosite: z.number().min(0.1).max(4),
+  // Animations du modèle désactivées quand elles sont fusionnées (indices des animations du fichier).
+  clipsInactifs: z.array(z.number().int().min(0).max(65535)).max(1000).optional(),
 })
 
 const metresAffiche = z.number().min(-RAYON_AFFICHE_M).max(RAYON_AFFICHE_M)

@@ -128,6 +128,9 @@ const de: Record<CleTexte, string> = {
   'affiche.simuler': 'Erkennung simulieren',
   'affiche.invite': 'Dieses Plakat lädt Sie zur Show ein',
   'affiche.parPartenaire': 'Präsentiert von {nom}',
+  'ra.partenaire': 'Partner',
+  'ra.spectaclePartenaire': 'Show präsentiert vom Partner {nom}',
+  'ra.affichePartenaire': 'Plakat des Partners {nom}',
 
   'photo.titre': 'Ihr Foto',
   'photo.enregistrer': 'Speichern',

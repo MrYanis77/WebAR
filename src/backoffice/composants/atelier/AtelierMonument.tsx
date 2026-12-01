@@ -156,7 +156,7 @@ export default function AtelierMonument({
           {entete}
         </PanneauSection>
       )}
-      {choixModele && <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} />}
+      {choixModele && <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} reglages3d={reglages3d} onReglages3d={modeleVerrouille ? undefined : onReglages3d} />}
 
       {/* Transformation : toujours visible (grisée tant qu'aucun modèle n'est choisi), en trois parties.
           Tous les réglages restent affichés quel que soit l'outil choisi dans la vue (avant, la hauteur et

@@ -8,7 +8,7 @@ import { QR_DEFAUT } from '../../commun/AfficheQr'
 import { RAYON_AFFICHE_M } from '../../commun/constantes'
 import { geometrieAffiche, type GeometrieAffiche } from '../../commun/impression'
 import type { Affiche, ReglageAfficheRA } from '../../commun/types'
-import { appliquerPose, poseSurCible } from '../../visiteur/ra/contenu3d'
+import { appliquerPose, ECART_DEVANT_AFFICHE, poseSurCible } from '../../visiteur/ra/contenu3d'
 import { composerAffiche } from './exportAffiche'
 
 export type VueCamera = 'perspective' | 'face' | 'cote' | 'dessus'
@@ -93,10 +93,11 @@ export function limiterDecalage(d: Decalage, zMin = -Infinity): Decalage {
 
 /**
  * Recul possible depuis la position de départ jusqu'au plan de l'affiche (négatif) : le modèle ne passe
- * pas derrière le mur. Même calcul que `poseSurCible` (départ à 0,35 ou 0,1 hauteur de cible du mur).
+ * pas derrière le mur. Même départ que `poseSurCible` (modèle entier devant l'affiche, ou sur son bord haut).
  */
 export function reculMur(position: ReglageAfficheRA['position'], hauteurCible: number) {
-  return -Math.round((position === 'dessus' ? 0.1 : 0.35) * hauteurCible * 100) / 100
+  // « Devant » : le modèle recule au plus jusqu'à toucher l'affiche, il ne s'y enfonce plus (audit du 01/12).
+  return -Math.round((position === 'dessus' ? 0.1 : ECART_DEVANT_AFFICHE) * hauteurCible * 100) / 100
 }
 
 /** Gabarit d'affiche vierge (aucune affiche choisie) : cadre, titre et emplacement du QR code. */

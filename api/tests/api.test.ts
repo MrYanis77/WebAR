@@ -91,7 +91,12 @@ describe('Authentification', () => {
   it('réserve les routes des agents (403 pour un partenaire)', async () => {
     expect((await partenaire.c.get(`${API}/admin/journal`)).status).toBe(403)
     const lieu = { nom: 'Lieu', nomCourt: 'Lieu', categorie: { fr: 'Patrimoine' }, adresse: 'Rue', description: { fr: 'Texte' }, latitude: 47.5, longitude: 6.8, rayonM: 50, accesLibre: true, actif: true }
-    expect((await partenaire.c.post(`${API}/lieux`).set('X-CSRF-Token', partenaire.jeton).send(lieu)).status).toBe(403)
+    // Depuis l'audit du 01/12, un partenaire crée un spectacle, mais en brouillon masqué (à proposer à la mairie).
+    const cree = await partenaire.c.post(`${API}/lieux`).set('X-CSRF-Token', partenaire.jeton).send(lieu).expect(201)
+    expect(cree.body).toMatchObject({ validation: 'BROUILLON', actif: false })
+    const score = { equipeDomicile: 'A', equipeExterieur: 'B', scoreDomicile: 0, scoreExterieur: 0, competition: '', minute: '' }
+    expect((await partenaire.c.put(`${API}/lieux/${cree.body.id}/score`).set('X-CSRF-Token', partenaire.jeton).send(score)).status).toBe(403)
+    await partenaire.c.delete(`${API}/lieux/${cree.body.id}`).set('X-CSRF-Token', partenaire.jeton).expect(204)
   })
 
   it('bloque l’import tant que la charte n’est pas acceptée', async () => {
@@ -451,6 +456,75 @@ describe('Parcours affiche : création, conditions, publication, visiteur, modé
     await partenaire.c.post(`${API}/decisions/${d.id}/reponse`).set('X-CSRF-Token', partenaire.jeton).send({ reponse: 'Horaires corrigés', reexamen: true }).expect(204)
     await agent.c.post(`${API}/admin/decisions/${d.id}/cloture`).set('X-CSRF-Token', agent.jeton).send({ conclusion: 'Correction constatée', lever: true }).expect(204)
     expect((await request(app).get(`${API}/public/affiches/${codeQr}`)).status).toBe(200)
+  })
+
+  it('un agent consulte l’affiche d’un partenaire sans pouvoir la modifier ni la supprimer (403)', async () => {
+    const a = (await partenaire.c.get(`${API}/affiches`).expect(200)).body.find((x: { id: string }) => x.id === afficheId)
+    const corps = { imageId: a.imageId, animationAfficheId: a.animationAfficheId, lieuId: a.lieuId, animationLieuId: a.animationLieuId, nom: 'Modifiée par la mairie', accroche: a.accroche, texte: a.texte, format: a.format, qr: a.qr, debut: a.debut, fin: a.fin }
+    const refus = await agent.c.patch(`${API}/affiches/${afficheId}`).set('X-CSRF-Token', agent.jeton).send(corps)
+    expect(refus.status).toBe(403)
+    expect(refus.body.erreur).toMatch(/Dépubliez-la/)
+    expect((await agent.c.delete(`${API}/affiches/${afficheId}`).set('X-CSRF-Token', agent.jeton)).status).toBe(403)
+    // Le partenaire, lui, modifie toujours son affiche.
+    await partenaire.c.patch(`${API}/affiches/${afficheId}`).set('X-CSRF-Token', partenaire.jeton).send({ ...corps, nom: 'Festival de test' }).expect(200)
+  })
+
+  it('une affiche aux mêmes dates que son spectacle suit ses nouvelles dates, pas une affiche aux dates personnalisées', async () => {
+    const anim = (await agent.c.get(`${API}/animations`).expect(200)).body.find((x: { id: string }) => x.id === animLieuId)
+    const corpsAnimation = (debut: string, fin: string) => ({
+      titre: anim.titre,
+      type: 'LIEU',
+      lieuId: anim.lieuId,
+      modeleId: anim.modeleId,
+      sonId: anim.sonId ?? null,
+      clipIndice: anim.clipIndice ?? null,
+      lecture: anim.lecture,
+      declencheur: anim.declencheur,
+      dureeS: anim.dureeS,
+      debut,
+      fin,
+      transcription: anim.transcription,
+      reglageAffiche: anim.reglageAffiche ?? null,
+      placement: anim.placement ? { ...anim.placement, orientationDeg: anim.placement.orientationDeg ?? null } : null,
+    })
+    const [debut, fin, nouvelleFin] = [dateLocale(-2), dateLocale(10), dateLocale(15)]
+    await agent.c.patch(`${API}/animations/${animLieuId}`).set('X-CSRF-Token', agent.jeton).send(corpsAnimation(debut, fin)).expect(200)
+    // L'affiche reprend les dates du spectacle (dates liées) ; une seconde garde des dates personnalisées.
+    const a = (await partenaire.c.get(`${API}/affiches`).expect(200)).body.find((x: { id: string }) => x.id === afficheId)
+    const corps = { imageId: a.imageId, animationAfficheId: a.animationAfficheId, lieuId: a.lieuId, animationLieuId: a.animationLieuId, nom: a.nom, accroche: a.accroche, texte: a.texte, format: a.format, qr: a.qr }
+    await partenaire.c.patch(`${API}/affiches/${afficheId}`).set('X-CSRF-Token', partenaire.jeton).send({ ...corps, debut, fin }).expect(200)
+    const image = await importer(partenaire.c, partenaire.jeton, await genererPng(), 'perso.png')
+    const perso = await partenaire.c
+      .post(`${API}/affiches`)
+      .set('X-CSRF-Token', partenaire.jeton)
+      .send({ ...corps, imageId: image.corps.id, nom: 'Dates perso', debut: dateLocale(-1), fin: dateLocale(5) })
+      .expect(201)
+    await agent.c.patch(`${API}/animations/${animLieuId}`).set('X-CSRF-Token', agent.jeton).send(corpsAnimation(debut, nouvelleFin)).expect(200)
+    const apres = (await partenaire.c.get(`${API}/affiches`).expect(200)).body
+    expect(apres.find((x: { id: string }) => x.id === afficheId)).toMatchObject({ debut, fin: nouvelleFin })
+    expect(apres.find((x: { id: string }) => x.id === perso.body.id).fin).toBe(perso.body.fin)
+    await partenaire.c.delete(`${API}/affiches/${perso.body.id}`).set('X-CSRF-Token', partenaire.jeton).expect(204)
+  })
+
+  it('un partenaire propose un emplacement d’affichage ; la mairie le refuse ou le valide', async () => {
+    const emplacement = { nom: 'Vitrine du partenaire', adresse: '3 rue du Test', format: 'A3', regles: '', active: true }
+    const propose = await partenaire.c.post(`${API}/zones`).set('X-CSRF-Token', partenaire.jeton).send(emplacement).expect(201)
+    // Fermé tant que la mairie ne l'a pas validé, et rattaché au partenaire qui l'a proposé.
+    expect(propose.body).toMatchObject({ active: false, proposePar: partenaire.partenaireId })
+    expect((await partenaire.c.get(`${API}/zones`).expect(200)).body.map((z: { id: string }) => z.id)).toContain(propose.body.id)
+    // Le partenaire peut déjà le demander pour son affiche, mais ni le modifier ni le valider lui-même.
+    await partenaire.c.post(`${API}/affiches/${afficheId}/zone-proposee`).set('X-CSRF-Token', partenaire.jeton).send({ zoneId: propose.body.id }).expect(200)
+    expect((await partenaire.c.patch(`${API}/zones/${propose.body.id}`).set('X-CSRF-Token', partenaire.jeton).send(emplacement)).status).toBe(403)
+    expect((await partenaire.c.post(`${API}/zones/${propose.body.id}/refus`).set('X-CSRF-Token', partenaire.jeton).send({ motif: 'Je refuse' })).status).toBe(403)
+    // Refus motivé : l'emplacement disparaît, la demande de l'affiche aussi.
+    await agent.c.post(`${API}/zones/${propose.body.id}/refus`).set('X-CSRF-Token', agent.jeton).send({ motif: 'Emplacement non autorisé' }).expect(204)
+    expect((await agent.c.get(`${API}/zones`).expect(200)).body.map((z: { id: string }) => z.id)).not.toContain(propose.body.id)
+    expect((await partenaire.c.get(`${API}/affiches`).expect(200)).body.find((x: { id: string }) => x.id === afficheId).zoneProposeeId).toBeUndefined()
+    // Validation : l'agent l'ouvre aux affiches.
+    const second = await partenaire.c.post(`${API}/zones`).set('X-CSRF-Token', partenaire.jeton).send({ ...emplacement, nom: 'Hall du partenaire' }).expect(201)
+    const valide = await agent.c.patch(`${API}/zones/${second.body.id}`).set('X-CSRF-Token', agent.jeton).send({ ...emplacement, nom: 'Hall du partenaire', active: true }).expect(200)
+    expect(valide.body.active).toBe(true)
+    expect(valide.body.proposePar).toBeUndefined()
   })
 
   it('limite les signalements à 5 par heure (429)', async () => {

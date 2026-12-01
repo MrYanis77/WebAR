@@ -16,7 +16,8 @@ import { cibleImage } from '../traitements/cibleImage.js'
 export const routesPublic = Router()
 
 const inclusAnimation = { fichier_clip: true, fichier_animation_modele_idTofichier: true, fichier_animation_son_idTofichier: true } as const
-const inclusLieu = { fichier: true } as const
+// Structure partenaire d'un spectacle proposé : son nom est montré aux visiteurs (audit du 01/12).
+const inclusLieu = { fichier: true, compte: { select: { partenaire: { select: { id: true, nom_structure: true } } } } } as const
 
 /** Défi ALTCHA pour le widget anti-robot (inscription, signalement). */
 routesPublic.get('/altcha', async (_req, res) => {

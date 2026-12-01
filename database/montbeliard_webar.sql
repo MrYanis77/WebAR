@@ -228,7 +228,10 @@ CREATE TABLE zone_affichage (
   format_max ENUM('A4','A3','A2','A1','A0') NOT NULL DEFAULT 'A2',
   regles     TEXT NULL COMMENT 'Règles d’affichage de la Ville',
   active     BOOLEAN NOT NULL DEFAULT TRUE,
-  PRIMARY KEY (id)
+  propose_par_id INT UNSIGNED NULL COMMENT 'Partenaire qui a proposé cet emplacement (vide : créé ou validé par la mairie)',
+  PRIMARY KEY (id),
+  KEY fk_zone_propose_par (propose_par_id),
+  CONSTRAINT fk_zone_propose_par FOREIGN KEY (propose_par_id) REFERENCES compte (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------------------------------

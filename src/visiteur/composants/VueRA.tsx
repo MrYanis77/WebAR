@@ -41,6 +41,8 @@ const ZOOM_MAX = 4
 const DELAI_APPARITION_MS = 1200
 /** Spectacle en attente (caméra pas encore prête, visiteur qui entre dans la zone) : nouvel essai. */
 const INTERVALLE_ESSAI_MS = 1000
+/** Spectacle : durée d'affichage du titre (lieu, nom, catégorie) avant qu'il ne s'efface (audit du 01/12). */
+const DUREE_TITRE_MS = 3000
 /** Panneau de diagnostic technique : adresse de la page avec « ?diag » (essais sur le terrain). */
 const DIAGNOSTIC = typeof location !== 'undefined' && new URLSearchParams(location.search).has('diag')
 
@@ -130,6 +132,8 @@ export function VueRA({
   const [aide, setAide] = useState(false)
   /** Affiche : message d'accueil quand l'animation apparaît (ce que l'on voit, comment interagir). */
   const [accueil, setAccueil] = useState(false)
+  /** Spectacle : titre posé sur l'image à l'apparition, effacé au bout de 3 s (il cachait le spectacle). */
+  const [titreVisible, setTitreVisible] = useState(false)
   /** Commandes de zoom montrées à la demande (le pincement à deux doigts marche toujours). */
   const [zoomVisible, setZoomVisible] = useState(mode === 'monument')
 
@@ -412,6 +416,14 @@ export function VueRA({
     return () => window.clearTimeout(id)
   }, [accueil])
 
+  // Titre du spectacle : montré à chaque apparition (et relance), effacé 3 s plus tard.
+  useEffect(() => {
+    if (phase !== 'detecte') return setTitreVisible(false)
+    setTitreVisible(true)
+    const id = window.setTimeout(() => setTitreVisible(false), DUREE_TITRE_MS)
+    return () => window.clearTimeout(id)
+  }, [phase, cycle])
+
   useEffect(() => () => arreterSon(), [])
 
   const relancer = useCallback(() => {
@@ -609,8 +621,16 @@ export function VueRA({
     </dl>
   )
 
+  /** Contenu d'un partenaire, et non de la Ville : dit clairement au visiteur (audit du 01/12). */
+  const nomPartenaire = mode === 'affiche' ? (affiche && affiche.proprietaireId !== 'ville' ? proprietaire : undefined) : lieuVivant.partenaire
+
   const puces = (
     <div className="puces-ra">
+      {mode === 'monument' && enAnimation && nomPartenaire && (
+        <span className="puce-partenaire">
+          <Icone nom="utilisateurs" taille={12} /> {t('ra.spectaclePartenaire', { nom: nomPartenaire })}
+        </span>
+      )}
       {simulee && <span>{t('ra.camSimulee')}</span>}
       {/* Moteur de RA arrêté (capteurs de mouvement refusés…) : le modèle n'est plus qu'une image posée sur
           la caméra, sans perspective. On le dit, et on propose de réactiver la vraie réalité augmentée. */}
@@ -815,6 +835,11 @@ export function VueRA({
               <span>
                 {affiche?.accroche && <small>{affiche.accroche}</small>}
                 <strong>{affiche?.nom ?? t('affiche.prendVie')}</strong>
+                {nomPartenaire && (
+                  <em className="mention-partenaire">
+                    <Icone nom="utilisateurs" taille={12} /> {t('ra.affichePartenaire', { nom: nomPartenaire })}
+                  </em>
+                )}
               </span>
               <span className="bascule-infos">
                 {infos ? t('ra.moinsInfos') : t('ra.plusInfos')}
@@ -824,7 +849,6 @@ export function VueRA({
             {infos && (
               <div className="infos-affiche">
                 {affiche?.texte && <p>{affiche.texte}</p>}
-                {affiche && affiche.proprietaireId !== 'ville' && proprietaire && <p className="proprietaire">{t('affiche.parPartenaire', { nom: proprietaire })}</p>}
               </div>
             )}
             {/* Panneau réduit (audit du 01/12 : il prenait trop de place sur la caméra) : une seule ligne
@@ -882,7 +906,7 @@ export function VueRA({
         </div>
       )}
       {enAnimation && (
-        <div className="titre-ra">
+        <div className={`titre-ra ${titreVisible ? '' : 'efface'}`} aria-hidden={!titreVisible}>
           <small>{lieu.nomCourt.toUpperCase()}</small>
           <strong>{animation.titre}</strong>
           <span>{tr(lieu.categorie)}</span>
@@ -1017,6 +1041,12 @@ function EvenementAssocie({ affiche, lieu, onContinuer, onRevoir }: { affiche?: 
       <div className="corps-evenement">
         <small className="surtitre-evenement">{t('ra.evenementAssocie')}</small>
         <h2 id="titre-evenement">{spectacle?.titre ?? lieu.nom}</h2>
+        {lieu.partenaire && (
+          <p className="ligne-evenement">
+            <Icone nom="utilisateurs" taille={14} />
+            <span>{t('ra.spectaclePartenaire', { nom: lieu.partenaire })}</span>
+          </p>
+        )}
         <p className="ligne-evenement">
           <Icone nom="pin" taille={14} />
           <span>

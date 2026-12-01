@@ -3,13 +3,13 @@
 import { Router } from 'express'
 import type { Prisma } from '../../generated/prisma/client.js'
 import { QR_MIN_CM, qrImprimeCm } from '../../../src/commun/impression.js'
-import { schemaAffiche, schemaZone, schemaZoneAffiche, zId, type DonneesAffiche } from '../../../src/commun/schemas.js'
+import { schemaAffiche, schemaRefusZone, schemaZone, schemaZoneAffiche, zId, type DonneesAffiche } from '../../../src/commun/schemas.js'
 import { depuisLocal } from '../dates.js'
 import { prisma } from '../db.js'
 import { conflit, ErreurApi, interdit, introuvable } from '../erreurs.js'
 import { auteur, exigerConnexion, exigerRole, valider, verifierProprietaire, type Utilisateur } from '../middlewares/index.js'
 import { journaliser } from '../services/journal.js'
-import { notifierAgents, notifierCompte } from '../services/notifications.js'
+import { lienApplication, notifierAgents, notifierCompte } from '../services/notifications.js'
 import { conditionsAffiche, publiable } from '../services/regles.js'
 import { chargerProprietaires, compterStatistiques, serialiserAffiche, serialiserZone } from '../services/serialiser.js'
 import { genererPdfAffiche, origineQr } from '../traitements/genererPDF.js'
@@ -24,6 +24,16 @@ routesZones.use(exigerConnexion)
 function verifierQrImprime(a: { format: string; qr_taille: unknown; fichier: { largeur_px: number | null; hauteur_px: number | null } }) {
   const cm = qrImprimeCm(Number(a.qr_taille), a.format, a.fichier.largeur_px ?? undefined, a.fichier.hauteur_px ?? undefined)
   if (cm < QR_MIN_CM - 0.005) throw conflit(`QR code trop petit (${cm.toFixed(1).replace('.', ',')} cm en ${a.format}) : agrandissez-le à ${QR_MIN_CM} cm minimum.`)
+}
+
+/**
+ * Audit technique du 01/12 : un agent ne modifie ni ne supprime l'affiche d'un partenaire. Il la consulte
+ * et, si besoin, la dépublie en donnant le motif (décision de modération, le partenaire est prévenu).
+ */
+async function verifierPasAffichePartenaire(u: Utilisateur, proprietaireId: number) {
+  if (u.role !== 'AGENT' || proprietaireId === u.compteId) return
+  const c = await prisma.compte.findUnique({ where: { id: proprietaireId }, select: { role: true } })
+  if (c?.role === 'PARTENAIRE') throw interdit('Affiche d’un partenaire : elle ne se modifie pas depuis la mairie. Dépubliez-la en donnant le motif.')
 }
 
 async function repondre(id: number) {
@@ -130,6 +140,7 @@ routesAffiches.patch('/:id', valider(schemaAffiche), async (req, res) => {
   const a = await prisma.affiche.findUnique({ where: { id: idParam(req) } })
   if (!a) throw introuvable('Affiche introuvable.')
   verifierProprietaire(req, a.proprietaire_id)
+  await verifierPasAffichePartenaire(u, a.proprietaire_id)
   if ((a.statut === 'SUSPENDUE' || a.statut === 'RETIREE') && u.role !== 'AGENT') throw interdit('Contenu suspendu ou retiré par la mairie.')
   const donnees = await preparer(u, req.body as DonneesAffiche)
   await prisma.$transaction(async (tx) => {
@@ -170,7 +181,8 @@ routesAffiches.post('/:id/zone-proposee', exigerRole('PARTENAIRE'), async (req, 
   if (!a) throw introuvable('Affiche introuvable.')
   verifierProprietaire(req, a.proprietaire_id)
   const z = await prisma.zone_affichage.findUnique({ where: { id: zoneId } })
-  if (!z || !z.active) throw new ErreurApi(400, 'Zone inconnue ou inactive.')
+  // Zone ouverte, ou emplacement que ce partenaire vient de proposer (en attente de validation).
+  if (!z || (!z.active && z.propose_par_id !== req.utilisateur!.compteId)) throw new ErreurApi(400, 'Zone inconnue ou inactive.')
   await prisma.$transaction(async (tx) => {
     await tx.affiche.update({ where: { id: a.id }, data: { zone_proposee_id: zoneId } })
     await journaliser(auteur(req), 'ZONE_PROPOSEE', 'Affiche', a.id, a.nom, { zone: z.nom }, tx)
@@ -225,6 +237,7 @@ routesAffiches.delete('/:id', async (req, res) => {
   const a = await prisma.affiche.findUnique({ where: { id: idParam(req) } })
   if (!a) throw introuvable('Affiche introuvable.')
   verifierProprietaire(req, a.proprietaire_id)
+  await verifierPasAffichePartenaire(req.utilisateur!, a.proprietaire_id)
   await prisma.$transaction(async (tx) => {
     // Les signalements partent avec l'affiche (ON DELETE CASCADE) ; les décisions restent au journal.
     await tx.affiche.delete({ where: { id: a.id } })
@@ -235,8 +248,12 @@ routesAffiches.delete('/:id', async (req, res) => {
 
 // ---------------------------------------------------------------- zones d'affichage
 
-routesZones.get('/', async (_req, res) => {
-  res.json((await prisma.zone_affichage.findMany({ orderBy: { nom: 'asc' } })).map(serialiserZone))
+/** Zones : toutes pour un agent ; pour un partenaire, les zones ouvertes et les emplacements qu'il a proposés. */
+routesZones.get('/', async (req, res) => {
+  const u = req.utilisateur!
+  const where = u.role === 'AGENT' ? {} : { OR: [{ active: true }, { propose_par_id: u.compteId }] }
+  const [zones, proprio] = await Promise.all([prisma.zone_affichage.findMany({ where, orderBy: { nom: 'asc' } }), chargerProprietaires()])
+  res.json(zones.map((z) => serialiserZone(z, proprio)))
 })
 
 const versZone = (d: { nom: string; adresse: string; latitude?: number | null; longitude?: number | null; format: 'A4' | 'A3' | 'A2' | 'A1' | 'A0'; regles: string; active: boolean }) => ({
@@ -249,14 +266,54 @@ const versZone = (d: { nom: string; adresse: string; latitude?: number | null; l
   active: d.active,
 })
 
-routesZones.post('/', exigerRole('AGENT'), valider(schemaZone), async (req, res) => {
-  const z = await prisma.zone_affichage.create({ data: versZone(req.body) })
-  await journaliser(auteur(req), 'ZONE_CREEE', 'Zone', z.id, z.nom)
-  res.status(201).json(serialiserZone(z))
+/**
+ * Création d'une zone par un agent (ouverte aussitôt), ou proposition d'un emplacement par un partenaire
+ * (audit du 01/12 : « un partenaire peut lui aussi proposer un lieu pour une affiche ») : l'emplacement
+ * reste fermé jusqu'à sa validation par un agent, qui est prévenu.
+ */
+routesZones.post('/', valider(schemaZone), async (req, res) => {
+  const u = req.utilisateur!
+  await verifierPeutCreer(u)
+  const partenaire = u.role !== 'AGENT'
+  const z = await prisma.zone_affichage.create({ data: { ...versZone(req.body), ...(partenaire ? { active: false, propose_par_id: u.compteId } : {}) } })
+  await journaliser(auteur(req), partenaire ? 'ZONE_PROPOSEE_PARTENAIRE' : 'ZONE_CREEE', 'Zone', z.id, z.nom)
+  if (partenaire)
+    notifierAgents(`Emplacement d’affichage proposé : ${z.nom}`, `${u.structure} propose un nouvel emplacement d’affichage : « ${z.nom} » (${z.adresse}). Validez-le ou refusez-le dans les zones d’affichage.`, {
+      libelle: 'Voir les zones d’affichage',
+      url: lienApplication('/backoffice/affiches/zones'),
+    })
+  res.status(201).json(serialiserZone(z, await chargerProprietaires()))
 })
 
+/** Modification par un agent ; ouvrir un emplacement proposé par un partenaire revient à le valider (il est prévenu). */
 routesZones.patch('/:id', exigerRole('AGENT'), valider(schemaZone), async (req, res) => {
-  const z = await prisma.zone_affichage.update({ where: { id: idParam(req) }, data: versZone(req.body) })
-  await journaliser(auteur(req), 'ZONE_MAJ', 'Zone', z.id, z.nom)
-  res.json(serialiserZone(z))
+  const avant = await prisma.zone_affichage.findUnique({ where: { id: idParam(req) } })
+  if (!avant) throw introuvable('Zone introuvable.')
+  const donnees = versZone(req.body)
+  const validee = !!avant.propose_par_id && donnees.active
+  const z = await prisma.zone_affichage.update({ where: { id: avant.id }, data: { ...donnees, ...(validee ? { propose_par_id: null } : {}) } })
+  await journaliser(auteur(req), validee ? 'ZONE_VALIDEE' : 'ZONE_MAJ', 'Zone', z.id, z.nom)
+  if (validee && avant.propose_par_id)
+    notifierCompte(avant.propose_par_id, `Emplacement validé : « ${z.nom} »`, `La mairie a validé l’emplacement d’affichage « ${z.nom} » que vous avez proposé. Vos affiches qui l’ont demandé attendent maintenant son attribution.`)
+  res.json(serialiserZone(z, await chargerProprietaires()))
+})
+
+/** Refus d'un emplacement proposé par un partenaire, avec un motif : il est supprimé et le partenaire prévenu. */
+routesZones.post('/:id/refus', exigerRole('AGENT'), valider(schemaRefusZone), async (req, res) => {
+  const { motif } = req.body as { motif: string }
+  const z = await prisma.zone_affichage.findUnique({ where: { id: idParam(req) } })
+  if (!z) throw introuvable('Zone introuvable.')
+  if (!z.propose_par_id) throw new ErreurApi(400, 'Cette zone n’a pas été proposée par un partenaire.')
+  if (await prisma.affiche.count({ where: { zone_id: z.id } })) throw conflit('Une affiche est déjà collée à cet emplacement : fermez-le plutôt.')
+  await prisma.$transaction(async (tx) => {
+    await tx.affiche.updateMany({ where: { zone_proposee_id: z.id }, data: { zone_proposee_id: null } })
+    await tx.zone_affichage.delete({ where: { id: z.id } })
+    await journaliser(auteur(req), 'ZONE_REFUSEE', 'Zone', z.id, z.nom, { motif }, tx)
+  })
+  notifierCompte(
+    z.propose_par_id,
+    `Emplacement refusé : « ${z.nom} »`,
+    `La mairie n’a pas retenu l’emplacement d’affichage « ${z.nom} » que vous avez proposé.\nMotif : ${motif}\n\nChoisissez un autre emplacement pour vos affiches.`,
+  )
+  res.status(204).end()
 })

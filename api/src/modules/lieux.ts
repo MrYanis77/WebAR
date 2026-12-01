@@ -15,7 +15,7 @@ import { idParam, verifierPeutCreer } from './outils.js'
 
 export const routesLieux = Router()
 routesLieux.use(exigerConnexion)
-const inclus = { fichier: true, compte: { select: { partenaire: { select: { id: true } } } } } as const
+const inclus = { fichier: true, compte: { select: { partenaire: { select: { id: true, nom_structure: true } } } } } as const
 
 const versLieu = (d: DonneesLieu) => ({
   nom: d.nom,

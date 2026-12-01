@@ -281,7 +281,11 @@ export function OngletAttributions({ etat, toast }: { etat: EtatDonnees; toast: 
 }
 
 /** Création ou modification d'une zone, en trois étapes numérotées. */
-export function EditeurZone({ zone, onFermer, onEnregistrer }: { zone: Zone; onFermer: () => void; onEnregistrer: (z: Zone) => void }) {
+/**
+ * Création ou modification d'une zone (agent). `proposition` : un partenaire propose un emplacement
+ * (audit du 01/12) ; il reste fermé tant que la mairie ne l'a pas validé, d'où l'étape « ouverte » masquée.
+ */
+export function EditeurZone({ zone, onFermer, onEnregistrer, proposition }: { zone: Zone; onFermer: () => void; onEnregistrer: (z: Zone) => void; proposition?: boolean }) {
   // Zone jamais placée (0, 0 : au milieu de l'océan) : la carte s'ouvre sur Montbéliard.
   const [z, setZ] = useState(() => (positionnee(zone) ? zone : { ...zone, latitude: nouvelleZone().latitude, longitude: nouvelleZone().longitude }))
   const [tente, setTente] = useState(false)
@@ -295,8 +299,12 @@ export function EditeurZone({ zone, onFermer, onEnregistrer }: { zone: Zone; onF
     <Tiroir
       ouvert
       large
-      titre={zone.id ? `Modifier « ${zone.nom} »` : 'Nouvelle zone d’affichage'}
-      sousTitre="Un emplacement de la ville où les affiches peuvent être collées (panneau, vitrine, mur d’expression libre…), selon le règlement local de publicité."
+      titre={proposition ? 'Proposer un emplacement d’affichage' : zone.id ? `Modifier « ${zone.nom} »` : 'Nouvelle zone d’affichage'}
+      sousTitre={
+        proposition
+          ? 'Un endroit où vous souhaitez coller votre affiche (vitrine, panneau, hall…). La mairie le vérifie : vous serez prévenu par mail dès qu’il est validé.'
+          : 'Un emplacement de la ville où les affiches peuvent être collées (panneau, vitrine, mur d’expression libre…), selon le règlement local de publicité.'
+      }
       onFermer={onFermer}
       pied={
         <>
@@ -304,7 +312,7 @@ export function EditeurZone({ zone, onFermer, onEnregistrer }: { zone: Zone; onF
             Annuler
           </button>
           <button type="button" className="btn btn-primaire" onClick={valider}>
-            <Icone nom="check" taille={15} /> {zone.id ? 'Enregistrer les modifications' : 'Créer la zone'}
+            <Icone nom="check" taille={15} /> {proposition ? 'Proposer à la mairie' : zone.id ? 'Enregistrer les modifications' : 'Créer la zone'}
           </button>
         </>
       }
@@ -358,6 +366,7 @@ export function EditeurZone({ zone, onFermer, onEnregistrer }: { zone: Zone; onF
           </label>
         </section>
 
+        {!proposition && (
         <section className="etape-formulaire">
           <h3>
             <span>3</span> Est-elle ouverte ?
@@ -370,6 +379,7 @@ export function EditeurZone({ zone, onFermer, onEnregistrer }: { zone: Zone; onF
             </span>
           </label>
         </section>
+        )}
       </div>
     </Tiroir>
   )

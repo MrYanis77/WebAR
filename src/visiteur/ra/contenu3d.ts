@@ -136,6 +136,11 @@ export class ModeleAnime {
   private readonly orientation = new THREE.Group()
   private readonly melangeur: THREE.AnimationMixer | null = null
   private actions: THREE.AnimationAction[] = []
+  /** Clip choisi par l'éditeur (undefined : animations fusionnées) et lecture (en boucle ou une fois). */
+  private readonly clipChoisi: number | undefined
+  private readonly uneFois: boolean
+  /** Animations fusionnées désactivées en cours (clé de comparaison, pour l'atelier en direct). */
+  private clipsInactifs = ''
   private progression = 0
   private readonly gltf: GLTF
   private readonly tailleReelle: boolean
@@ -156,26 +161,40 @@ export class ModeleAnime {
     this.racine.add(this.apparition)
     this.racine.visible = false
     this.reglages = reglagesComplets(animation.reglages3d)
+    this.clipChoisi = animation.clipIndice
+    this.uneFois = animation.lecture === 'UNE_FOIS'
+    if (gltf.animations.length) this.melangeur = new THREE.AnimationMixer(objet)
     this.appliquerReglages(this.reglages)
+  }
 
-    const clips = gltf.animations
-    if (clips.length) {
-      this.melangeur = new THREE.AnimationMixer(objet)
-      this.melangeur.timeScale = this.reglages.vitesse
-      // Clip choisi par l'éditeur ; sinon tous les clips ensemble (l'animation combinée ajoutée par
-      // l'API pour <model-viewer> les contient déjà : on la joue seule si elle est présente).
-      const choisi = animation.clipIndice !== undefined ? clips[animation.clipIndice] : undefined
-      const combinee = clips.find((c) => c.name === NOM_ANIMATION_COMBINEE)
-      const aJouer = choisi ? [choisi] : combinee ? [combinee] : clips
-      for (const clip of aJouer) {
-        const action = this.melangeur.clipAction(clip)
-        if (animation.lecture === 'UNE_FOIS') {
-          action.setLoop(THREE.LoopOnce, 1)
-          action.clampWhenFinished = true
-        }
-        this.actions.push(action)
+  /**
+   * Actions à jouer : le clip choisi par l'éditeur ; sinon toutes les animations ensemble (l'animation
+   * combinée ajoutée par l'API pour <model-viewer> les contient déjà : on la joue seule si elle est
+   * présente), moins celles que l'éditeur a désactivées dans l'atelier (chacune jouée alors à part).
+   */
+  private preparerActions() {
+    const melangeur = this.melangeur
+    if (!melangeur) return
+    const inactifs = this.clipChoisi === undefined ? (this.reglages.clipsInactifs ?? []) : []
+    const cle = inactifs.join(',')
+    if (this.actions.length && cle === this.clipsInactifs) return
+    this.clipsInactifs = cle
+    const enCours = this.racine.visible
+    melangeur.stopAllAction()
+    const clips = this.gltf.animations
+    const choisi = this.clipChoisi !== undefined ? clips[this.clipChoisi] : undefined
+    const combinee = clips.find((c) => c.name === NOM_ANIMATION_COMBINEE)
+    const actives = clips.filter((c, i) => c.name !== NOM_ANIMATION_COMBINEE && !inactifs.includes(i))
+    const aJouer = choisi ? [choisi] : inactifs.length ? actives : combinee ? [combinee] : clips
+    this.actions = aJouer.map((clip) => {
+      const action = melangeur.clipAction(clip)
+      if (this.uneFois) {
+        action.setLoop(THREE.LoopOnce, 1)
+        action.clampWhenFinished = true
       }
-    }
+      return action
+    })
+    if (enCours) for (const a of this.actions) a.reset().play()
   }
 
   /**
@@ -202,6 +221,7 @@ export class ModeleAnime {
     const reference = this.tailleReelle ? Math.max(taille.x, taille.y, taille.z) : 1
     this.reglage.position.set(0, r.hauteur * reference, 0)
     if (this.melangeur) this.melangeur.timeScale = r.vitesse
+    this.preparerActions()
   }
 
   /** Dimensions du modèle tel qu'affiché (largeur x, hauteur y, profondeur z), sans la pose ni l'apparition. */
@@ -354,6 +374,9 @@ const HAUTEUR_CIBLE_A3_M = geometrieAffiche('A3').hauteurCible
 
 export const REGLAGE_AFFICHE_DEFAUT: ReglageAffiche = { ...REGLAGE_AFFICHE_RA_DEFAUT }
 
+/** Espace entre l'affiche et l'arrière du modèle posé devant elle, en hauteurs d'affiche. */
+export const ECART_DEVANT_AFFICHE = 0.08
+
 const HAUT = new THREE.Vector3(0, 1, 0)
 
 /** Modèle debout (axe vertical du monde), sa face avant (+Z) tournée vers `avant`. */
@@ -381,8 +404,10 @@ export function poseSurCible(d: DetailCible, reglage: ReglageAffiche, hauteurCib
     reglage.position === 'dessus'
       ? // Socle sur le bord haut de l'image, légèrement en avant.
         centre.addScaledVector(hautImage, 0.5 * d.scale).addScaledVector(normale, 0.1 * d.scale)
-      : // Devant l'affiche, centré sur elle.
-        centre.addScaledVector(normale, 0.35 * d.scale).addScaledVector(HAUT, -taille / 2)
+      : // Devant l'affiche, centré sur elle. Le modèle (plus grande dimension = `taille`) est posé tout entier
+        // en avant du plan de l'affiche : à 0,35 hauteur d'affiche seulement, un modèle aussi profond que haut
+        // y restait à moitié enfoncé et semblait collé sur l'affiche, pas devant (audit du 01/12).
+        centre.addScaledVector(normale, ECART_DEVANT_AFFICHE * d.scale + taille / 2).addScaledVector(HAUT, -taille / 2)
   // Déplacement choisi par l'éditeur (mètres), dans le rayon de 3 m autour de l'affiche (BNF-05) :
   // à droite et vers le visiteur dans le plan horizontal, vers le haut à la verticale.
   const dec = reglage.decalage

@@ -196,15 +196,49 @@ const jour = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: '
  * l'API ne la sert que si elle est publiée et dans ses propres dates. null : rien à signaler.
  */
 export function alerteAnimationAffiche(anim: Animation | undefined, affiche: Pick<Affiche, 'debut' | 'fin'>): string | null {
+  return alerteStatutAnimation(anim) ?? (anim?.type === 'LIEU' ? alerteDatesSpectacle(anim, affiche) : null)
+}
+
+/**
+ * Animation d'affiche que le QR code refusera (l'API ne regarde que son statut, pas ses dates : elle suit
+ * celles de l'affiche). Une animation de spectacle réutilisée est montrée même en brouillon.
+ */
+export function alerteStatutAnimation(anim: Animation | undefined): string | null {
   if (!anim) return null
   if (anim.statut === 'SUSPENDUE' || anim.statut === 'RETIREE') return `L’animation « ${anim.titre} » est ${anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'} par la mairie : le QR code affichera « contenu retiré ».`
-  if (anim.statut !== 'PUBLIEE') return `L’animation « ${anim.titre} » est désactivée (brouillon) : activez-la dans le récapitulatif de l’affiche (« Activer l’animation »), sinon le QR code affichera « animation expirée ».`
+  if (anim.statut !== 'PUBLIEE' && anim.type !== 'LIEU') return `L’animation « ${anim.titre} » est désactivée (brouillon) : activez-la (« Activer l’animation »), sinon le QR code affichera « animation expirée ».`
+  return null
+}
+
+/** Affiche et spectacle aux mêmes dates (même sortie et, si le spectacle en a une, même fin) : dates liées. */
+export function datesIdentiques(spectacle: Pick<Animation, 'debut' | 'fin'>, affiche: Pick<Affiche, 'debut' | 'fin'>) {
+  const minute = (iso: string) => iso.slice(0, 16)
+  return minute(spectacle.debut) === minute(affiche.debut) && (!spectacle.fin || minute(spectacle.fin) === minute(affiche.fin))
+}
+
+/**
+ * Audit du 01/12 : l'affiche et son spectacle doivent avoir les mêmes dates. Après l'animation, l'affiche
+ * présente ce spectacle : terminé avant la fin de l'affiche (ou pas encore commencé à sa sortie), elle
+ * inviterait à un spectacle qu'on ne peut pas voir. null : rien à signaler.
+ */
+export function alerteDatesSpectacle(spectacle: Animation | undefined, affiche: Pick<Affiche, 'debut' | 'fin'>): string | null {
+  if (!spectacle) return null
   // Dates comparées en instants (et non en texte) ; le même jour, l'heure est précisée.
   const t = (iso: string) => new Date(iso).getTime()
   const quand = (iso: string, autre: string) => (iso.slice(0, 10) === autre.slice(0, 10) ? `${jour(iso)} à ${iso.slice(11, 16).replace(':', 'h')}` : jour(iso))
-  if (anim.fin && t(anim.fin) < t(affiche.fin)) return `L’animation « ${anim.titre} » se termine le ${quand(anim.fin, affiche.fin)}, avant l’affiche (${quand(affiche.fin, anim.fin)}) : ensuite, le QR code affichera « animation expirée ».`
-  if (t(anim.debut) > t(affiche.debut)) return `L’animation « ${anim.titre} » ne commence que le ${quand(anim.debut, affiche.debut)}, après la sortie de l’affiche (${quand(affiche.debut, anim.debut)}) : d’ici là, le QR code affichera « animation indisponible ».`
+  if (spectacle.fin && t(spectacle.fin) < t(affiche.fin))
+    return `Le spectacle « ${spectacle.titre} » se termine le ${quand(spectacle.fin, affiche.fin)}, avant l’affiche (${quand(affiche.fin, spectacle.fin)}) : donnez-leur les mêmes dates.`
+  if (t(spectacle.debut) > t(affiche.debut))
+    return `Le spectacle « ${spectacle.titre} » ne commence que le ${quand(spectacle.debut, affiche.debut)}, après la sortie de l’affiche (${quand(affiche.debut, spectacle.debut)}) : donnez-leur les mêmes dates.`
   return null
+}
+
+/** Spectacle dont l'affiche reprend les dates : l'animation mise en avant, sinon l'animation de spectacle réutilisée. */
+export function spectacleDeReference(affiche: Pick<Affiche, 'animationLieuId' | 'animationAfficheId'>, animations: Animation[]): Animation | undefined {
+  const misEnAvant = affiche.animationLieuId ? animations.find((x) => x.id === affiche.animationLieuId) : undefined
+  if (misEnAvant) return misEnAvant
+  const anim = animations.find((x) => x.id === affiche.animationAfficheId)
+  return anim?.type === 'LIEU' ? anim : undefined
 }
 
 export type { ConditionsPublication }
@@ -421,7 +455,8 @@ export async function enregistrerAnimation(a: Animation, publier: boolean) {
     publier,
   }
   const r = a.id ? await appelApi<Animation>(`/animations/${a.id}`, { methode: 'PATCH', corps }) : await appelApi<Animation>('/animations', { methode: 'POST', corps })
-  await rafraichir('animations', 'journal')
+  // Les affiches aux dates liées à ce spectacle suivent ses nouvelles dates (API) : relues aussi.
+  await rafraichir('animations', 'affiches', 'journal')
   return r
 }
 
@@ -494,11 +529,18 @@ export async function telechargerPdf(a: Affiche) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function enregistrerZone(z: Zone) {
+/** Zone créée ou modifiée (agent), ou emplacement proposé par un partenaire (fermé jusqu'à sa validation). */
+export async function enregistrerZone(z: Zone): Promise<Zone> {
   const corps = { nom: z.nom, adresse: z.adresse, latitude: z.latitude, longitude: z.longitude, format: z.format, regles: z.regles, active: z.active }
-  if (z.id) await appelApi(`/zones/${z.id}`, { methode: 'PATCH', corps })
-  else await appelApi('/zones', { methode: 'POST', corps })
-  await rafraichir('zones')
+  const r = z.id ? await appelApi<Zone>(`/zones/${z.id}`, { methode: 'PATCH', corps }) : await appelApi<Zone>('/zones', { methode: 'POST', corps })
+  await rafraichir('zones', 'journal')
+  return r
+}
+
+/** Refus, avec un motif, d'un emplacement proposé par un partenaire (il est supprimé, le partenaire prévenu). */
+export async function refuserZone(id: string, motif: string) {
+  await appelApi(`/zones/${id}/refus`, { methode: 'POST', corps: { motif } })
+  await rafraichir('zones', 'affiches', 'journal')
 }
 
 // ---------------------------------------------------------------- lieux et score

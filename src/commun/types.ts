@@ -39,6 +39,8 @@ export interface Lieu {
   accesLibre: boolean
   /** Spectacle proposé par un partenaire (vide : la Ville) et son état de validation par la mairie. */
   proprietaireId?: string
+  /** Nom de la structure partenaire qui propose le spectacle (affiché aux visiteurs). */
+  partenaire?: string
   validation?: ValidationLieu
   motifValidation?: string
 }
@@ -93,6 +95,11 @@ export interface Reglages3D {
   vitesse: number
   /** Intensité de l'éclairage du modèle (1 = normale). */
   luminosite: number
+  /**
+   * Animations fusionnées : indices des animations du modèle désactivées par l'éditeur (audit du 01/12 :
+   * « je ne peux pas cliquer dessus pour les désactiver »). Vide ou absent : toutes jouent ensemble.
+   */
+  clipsInactifs?: number[]
 }
 
 /** Placement d'une animation d'affiche par rapport à l'affiche reconnue (section 5.3). */
@@ -220,6 +227,8 @@ export interface Zone {
   regles: string
   format: string
   active: boolean
+  /** Emplacement proposé par un partenaire (identifiant du partenaire), en attente de validation par un agent. */
+  proposePar?: string
 }
 
 export interface ConditionsPublication {

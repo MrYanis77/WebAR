@@ -113,10 +113,15 @@ export default function PageLieux() {
                         <h3>{l.nom}</h3>
                         <p>
                           {l.categorie.fr} · rayon {l.rayonM} m · {['fr', 'en', 'de'].filter((k) => l.description[k as keyof Texte3]).length}/3 langues
-                          {agent && proposeParPartenaire && <> · proposé par {nomProprietaire(etat, l.proprietaireId!)}</>}
                         </p>
+                        {/* Audit du 01/12 : un spectacle de partenaire est signalé comme tel. */}
+                        {agent && proposeParPartenaire && (
+                          <span className="pill pill-partenaire">
+                            <Icone nom="utilisateurs" taille={12} /> Partenaire · {nomProprietaire(etat, l.proprietaireId!)}
+                          </span>
+                        )}
                       </div>
-                      {agent && (!proposeParPartenaire || l.validation === 'VALIDE') && (
+                      {agent && !proposeParPartenaire && (
                         <Interrupteur
                           actif={l.actif}
                           libelle={l.actif ? 'Masquer le spectacle de la carte' : 'Afficher le spectacle sur la carte'}
@@ -154,14 +159,31 @@ export default function PageLieux() {
                     )}
                     <div className="pied-carte">
                       {badgeValidation(l)}
-                      <span className="actions-carte">
-                        <button type="button" className="supprimer" onClick={() => setASupprimer(l)} aria-label={`Supprimer ${l.nom}`} title="Supprimer le spectacle">
-                          <Icone nom="poubelle" taille={14} />
-                        </button>
-                        <button type="button" onClick={() => navigate(`/backoffice/lieux/${l.id}`)}>
-                          <Icone nom="crayon" taille={13} /> Modifier
-                        </button>
-                      </span>
+                      {agent && proposeParPartenaire ? (
+                        // Spectacle d'un partenaire : l'agent l'examine (lecture seule) ou le retire de la carte avec un
+                        // motif ; il ne le modifie ni ne le supprime (audit du 01/12).
+                        <span className="actions-carte">
+                          {l.validation === 'VALIDE' && (
+                            <button type="button" className="supprimer" onClick={() => setARefuser(l)} title="Retirer de la carte, avec un motif">
+                              <Icone nom="oeilBarre" taille={13} /> Retirer
+                            </button>
+                          )}
+                          {l.validation !== 'PROPOSE' && (
+                            <button type="button" onClick={() => navigate(`/backoffice/lieux/${l.id}`)}>
+                              <Icone nom="oeil" taille={13} /> Examiner
+                            </button>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="actions-carte">
+                          <button type="button" className="supprimer" onClick={() => setASupprimer(l)} aria-label={`Supprimer ${l.nom}`} title="Supprimer le spectacle">
+                            <Icone nom="poubelle" taille={14} />
+                          </button>
+                          <button type="button" onClick={() => navigate(`/backoffice/lieux/${l.id}`)}>
+                            <Icone nom="crayon" taille={13} /> Modifier
+                          </button>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -183,14 +205,19 @@ export default function PageLieux() {
       />
       <DialogueMotif
         ouvert={!!aRefuser}
-        titre={`Refuser « ${aRefuser?.nom ?? ''} »`}
+        titre={aRefuser?.validation === 'VALIDE' ? `Retirer « ${aRefuser.nom} » de la carte` : `Refuser « ${aRefuser?.nom ?? ''} »`}
         description="Le partenaire reçoit le motif par mail ; il pourra corriger son spectacle puis le proposer de nouveau."
-        libelleConfirmer="Refuser le spectacle"
+        libelleConfirmer={aRefuser?.validation === 'VALIDE' ? 'Retirer de la carte' : 'Refuser le spectacle'}
         danger
         suggestions={['Position GPS imprécise : placez le spectacle au bon endroit.', 'Animation 3D inadaptée à l’espace public.', 'Présentation incomplète ou à corriger.']}
         onFermer={() => setARefuser(null)}
         onConfirmer={(motif) => {
-          if (aRefuser) void executer(toast, () => validerLieu(aRefuser.id, 'REFUSE', motif), `« ${aRefuser.nomCourt || aRefuser.nom} » refusé — partenaire prévenu par mail`)
+          if (aRefuser)
+            void executer(
+              toast,
+              () => validerLieu(aRefuser.id, 'REFUSE', motif),
+              `« ${aRefuser.nomCourt || aRefuser.nom} » ${aRefuser.validation === 'VALIDE' ? 'retiré de la carte' : 'refusé'} — partenaire prévenu par mail`,
+            )
           setARefuser(null)
         }}
       />

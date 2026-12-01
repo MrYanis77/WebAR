@@ -71,7 +71,7 @@ export function serialiserFichier(f: FichierAvecClips, proprio: Proprietaires): 
   }
 }
 
-type LieuComplet = Prisma.lieuGetPayload<{ include: { fichier: true } }> & { compte?: { partenaire: { id: number } | null } | null }
+type LieuComplet = Prisma.lieuGetPayload<{ include: { fichier: true } }> & { compte?: { partenaire: { id: number; nom_structure?: string } | null } | null }
 
 export function serialiserLieu(l: LieuComplet): Lieu {
   return {
@@ -96,6 +96,7 @@ export function serialiserLieu(l: LieuComplet): Lieu {
     actif: l.actif,
     accesLibre: l.acces_libre,
     proprietaireId: l.proprietaire_id ? String(l.compte?.partenaire?.id ?? `compte-${l.proprietaire_id}`) : undefined,
+    partenaire: l.proprietaire_id ? l.compte?.partenaire?.nom_structure : undefined,
     validation: l.validation,
     motifValidation: l.motif_validation ?? undefined,
   }
@@ -182,7 +183,7 @@ export function serialiserAffiche(a: AfficheComplete, proprio: Proprietaires, sc
   }
 }
 
-export function serialiserZone(z: Prisma.zone_affichageGetPayload<object>): Zone {
+export function serialiserZone(z: Prisma.zone_affichageGetPayload<object>, proprio?: Proprietaires): Zone {
   return {
     id: String(z.id),
     nom: z.nom,
@@ -192,6 +193,7 @@ export function serialiserZone(z: Prisma.zone_affichageGetPayload<object>): Zone
     regles: z.regles ?? '',
     format: z.format_max,
     active: z.active,
+    proposePar: z.propose_par_id ? (proprio?.get(z.propose_par_id) ?? `compte-${z.propose_par_id}`) : undefined,
   }
 }
 

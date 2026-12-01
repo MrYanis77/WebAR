@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Icone } from '../../commun/Icone'
-import { enregistrerZone, useEtat } from '../../commun/store'
+import { enregistrerZone, nomProprietaire, refuserZone, useEtat } from '../../commun/store'
 import type { Zone } from '../../commun/types'
 import { affichesEnAttente, CommentCaMarche, EditeurZone, nouvelleZone, OngletAttributions, OngletZones } from '../composants/ZonesAffichage'
-import { CarteStat, EnTetePage, executer, useToast } from '../ui'
+import { CarteStat, DialogueMotif, EnTetePage, executer, useToast } from '../ui'
 
 const CLE_AIDE = 'mindi-aide-zones'
 
@@ -27,6 +27,9 @@ export function PageZones() {
   const actives = etat.zones.filter((z) => z.active).length
   const placees = etat.affiches.filter((a) => a.zoneId && a.statut !== 'RETIREE').length
   const attente = affichesEnAttente(etat).length
+  /** Emplacements proposés par des partenaires (audit du 01/12), en attente de validation. */
+  const propositions = etat.zones.filter((z) => z.proposePar)
+  const [aRefuser, setARefuser] = useState<Zone | null>(null)
 
   function basculerAide() {
     setAide(!aide)
@@ -77,6 +80,38 @@ export function PageZones() {
             <Link to="/backoffice/lieux">spectacle</Link>.
           </span>
         </p>
+        {propositions.length > 0 && (
+          <section className="propositions-zones" aria-labelledby="titre-propositions">
+            <h2 id="titre-propositions">
+              <Icone nom="utilisateurs" taille={18} /> Emplacements proposés par les partenaires ({propositions.length})
+            </h2>
+            <ul>
+              {propositions.map((z) => (
+                <li key={z.id}>
+                  <Icone nom="zone" taille={18} />
+                  <div>
+                    <strong>{z.nom}</strong>
+                    <small>
+                      {z.adresse} · jusqu’au {z.format} · proposé par {nomProprietaire(etat, z.proposePar!)}
+                    </small>
+                    {z.regles && <small>{z.regles}</small>}
+                  </div>
+                  <span className="actions-ligne">
+                    <button type="button" className="btn btn-primaire petit" onClick={() => void executer(toast, () => enregistrerZone({ ...z, active: true }), `« ${z.nom} » validé : ouvert aux affiches, partenaire prévenu`)}>
+                      <Icone nom="check" taille={13} /> Valider
+                    </button>
+                    <button type="button" className="btn btn-fantome petit" onClick={() => setARefuser(z)}>
+                      Refuser
+                    </button>
+                    <button type="button" className="btn btn-texte petit" onClick={() => setZone(z)}>
+                      <Icone nom="oeil" taille={13} /> Examiner
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <OngletZones etat={etat} toast={toast} onEditer={setZone} />
       </div>
       {zone && (
@@ -88,6 +123,20 @@ export function PageZones() {
           }}
         />
       )}
+      <DialogueMotif
+        ouvert={!!aRefuser}
+        titre={`Refuser l’emplacement « ${aRefuser?.nom ?? ''} »`}
+        description="L’emplacement est supprimé et le partenaire reçoit le motif par mail ; ses affiches devront choisir un autre emplacement."
+        libelleConfirmer="Refuser l’emplacement"
+        danger
+        suggestions={['Emplacement non autorisé par le règlement local de publicité.', 'Adresse ou position imprécise.', 'Un emplacement existant convient déjà à cet endroit.']}
+        onFermer={() => setARefuser(null)}
+        onConfirmer={(motif) => {
+          const z = aRefuser
+          setARefuser(null)
+          if (z) void executer(toast, () => refuserZone(z.id, motif), `« ${z.nom} » refusé — partenaire prévenu`)
+        }}
+      />
       {toast.element}
     </>
   )

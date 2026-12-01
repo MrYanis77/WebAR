@@ -74,7 +74,7 @@ const NAVIGATION: { groupe?: string; elements: ElementNav[] }[] = [
         sous: [
           { to: '/backoffice/affiches', libelle: 'Toutes les affiches', libellePartenaire: 'Mes affiches', icone: 'affiche', exact: true },
           { to: '/backoffice/affiches/nouvelle', libelle: 'Créer une affiche', icone: 'plus' },
-          { to: '/backoffice/affiches/zones', libelle: 'Zones d’affichage', icone: 'zone', role: 'AGENT' },
+          { to: '/backoffice/affiches/zones', libelle: 'Zones d’affichage', icone: 'zone', role: 'AGENT', badge: (e) => e.zones.filter((z) => z.proposePar).length },
           { to: '/backoffice/affiches/attributions', libelle: 'Zones à attribuer', icone: 'drapeau', role: 'AGENT', badge: attenteZone },
         ],
       },
@@ -283,11 +283,12 @@ function MiseEnPage({ session, children }: { session: Session; children: ReactNo
   useEffect(() => setMenuOuvert(false), [pathname])
 
   return (
-    <div className={`bo-app ${menuOuvert ? 'menu-ouvert' : ''}`}>
+    // Audit du 01/12 : l'espace partenaire a sa propre couleur (bordeaux de la charte) pour le distinguer de celui des agents.
+    <div className={`bo-app ${menuOuvert ? 'menu-ouvert' : ''} ${session.role === 'PARTENAIRE' ? 'espace-partenaire' : ''}`}>
       <aside className="bo-barre">
         {/* Barre latérale sur fond encre : le logo « sombre » a exactement ce fond. */}
         <Link to="/backoffice" className="bo-logo" aria-label="Mira — back-office, vue d’ensemble">
-          <Logo forme="rectangle" variante="sombre" hauteur={46} decoratif />
+          <Logo forme="rectangle" variante={session.role === 'PARTENAIRE' ? 'couleur' : 'sombre'} hauteur={46} decoratif />
           <small>BACK-OFFICE</small>
         </Link>
         <div className="bo-espace">

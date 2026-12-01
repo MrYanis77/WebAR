@@ -133,7 +133,15 @@ export default function AtelierAffiche({
           </PanneauSection>
         )}
         {choixModele && (
-          <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} dossierPrioritaire={etat.fichiers.find((f) => f.id === montree?.imageId)?.dossier} />
+          <SceneModeles
+            animation={animation}
+            onAnimation={onAnimation}
+            desactive={desactive}
+            erreur={erreurModele}
+            dossierPrioritaire={etat.fichiers.find((f) => f.id === montree?.imageId)?.dossier}
+            reglages3d={reglages3d}
+            onReglages3d={modeleVerrouille ? undefined : onReglages3d}
+          />
         )}
 
         {modeleUrl && (

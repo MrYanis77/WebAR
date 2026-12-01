@@ -155,6 +155,7 @@ model compte {
   fichier                                  fichier[]
   journal                                  journal[]
   partenaire                               partenaire?
+  zone_affichage                           zone_affichage[]
 
   @@index([role, statut], map: "ix_compte_role_statut")
 }
@@ -398,8 +399,12 @@ model zone_affichage {
   format_max                                       zone_affichage_format_max @default(A2)
   regles                                           String?                   @db.Text
   active                                           Boolean                   @default(true)
+  propose_par_id                                   Int?                      @db.UnsignedInt
   affiche_affiche_zone_idTozone_affichage          affiche[]                 @relation("affiche_zone_idTozone_affichage")
   affiche_affiche_zone_proposee_idTozone_affichage affiche[]                 @relation("affiche_zone_proposee_idTozone_affichage")
+  compte                                           compte?                   @relation(fields: [propose_par_id], references: [id], onUpdate: Restrict, map: "fk_zone_propose_par")
+
+  @@index([propose_par_id], map: "fk_zone_propose_par")
 }
 
 enum statistique_type {

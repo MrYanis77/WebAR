@@ -128,6 +128,9 @@ const en: Record<CleTexte, string> = {
   'affiche.simuler': 'Simulate detection',
   'affiche.invite': 'This poster invites you to the show',
   'affiche.parPartenaire': 'Presented by {nom}',
+  'ra.partenaire': 'Partner',
+  'ra.spectaclePartenaire': 'Show presented by our partner {nom}',
+  'ra.affichePartenaire': 'Poster by our partner {nom}',
 
   'photo.titre': 'Your photo',
   'photo.enregistrer': 'Save',

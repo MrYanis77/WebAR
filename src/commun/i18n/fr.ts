@@ -127,6 +127,9 @@ const fr = {
   'affiche.simuler': 'Simuler la détection',
   'affiche.invite': 'Cette affiche vous invite au spectacle',
   'affiche.parPartenaire': 'Proposée par {nom}',
+  'ra.partenaire': 'Partenaire',
+  'ra.spectaclePartenaire': 'Spectacle proposé par le partenaire {nom}',
+  'ra.affichePartenaire': 'Affiche du partenaire {nom}',
 
   'photo.titre': 'Votre photo',
   'photo.enregistrer': 'Enregistrer',

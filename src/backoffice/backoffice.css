@@ -1809,7 +1809,8 @@ i.cyan { background: var(--cyan); }
 .section-recap dd { margin: 0; color: var(--ink); font-weight: 600; }
 .section-recap .alerte-section { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: #9a5b00; font-size: 13.5px; font-weight: 600; }
 .section-recap.a-corriger { border-color: #e7c27a; background: #fffaf0; }
-@media (max-width: 640px) { .section-recap { grid-template-columns: auto minmax(0, 1fr); } .section-recap > .btn { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .section-recap { grid-template-columns: auto minmax(0, 1fr); } .section-recap > .actions-section-recap { grid-column: 1 / -1; } }
+.actions-section-recap { display: grid; justify-items: end; gap: 6px; }
 
 /* Studio : fusion des animations du modèle, présentée clairement. */
 .fusion-animations { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sand-2); }
@@ -1821,3 +1822,63 @@ i.cyan { background: var(--cyan); }
 .fusion-animations .liste-clips { display: flex; flex-wrap: wrap; gap: 5px; }
 .fusion-animations .liste-clips span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 12.5px; }
 .fusion-animations .liste-clips span.joue { border-color: var(--wine); color: var(--wine); font-weight: 600; }
+
+/* =============================================================== Retours de l'audit technique (01/12) */
+
+/* Contenu d'un partenaire (affiche, spectacle) vu par un agent : badge bordeaux, lisible d'un coup d'œil. */
+.pill.pill-partenaire { display: inline-flex; align-items: center; gap: 4px; background: var(--wine); color: #fff; }
+.titre-animation .pill-partenaire { margin-top: 6px; }
+.cellule-detail .pill-partenaire { margin-top: 4px; font-size: 10.5px; }
+
+/* Liste des affiches : problème nommé en entier (le texte débordait de la pastille) et lien « Corriger »
+   qui se voit comme un lien. */
+.probleme-affiche { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 7px 10px; border: 1px solid #e7c27a; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 13px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+.probleme-affiche svg { flex: none; }
+.probleme-affiche span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.probleme-affiche strong { display: inline-flex; flex: none; align-items: center; gap: 2px; color: var(--wine); text-decoration: underline; text-underline-offset: 2px; }
+a.probleme-affiche:hover { border-color: var(--amber); background: #f0dfb8; }
+
+/* Affiche : dates liées à celles du spectacle (une case, cochée = mêmes dates). */
+.liaison-dates { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: #fff; cursor: pointer; }
+.liaison-dates.liee { border-color: var(--cyan); background: var(--cyan-soft); }
+.liaison-dates input { margin-top: 3px; accent-color: var(--wine); }
+.liaison-dates strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14.5px; }
+.liaison-dates small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+/* Ateliers : animations fusionnées, chacune se désactive d'un clic ; liste repliée (« Voir plus »). */
+.fusion-animations .liste-clips button { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.fusion-animations .liste-clips button.joue { border-color: var(--wine); color: var(--wine); font-weight: 600; }
+.fusion-animations .liste-clips button.inactif { border-style: dashed; color: var(--muted-2); text-decoration: line-through; }
+.fusion-animations .liste-clips button:disabled { cursor: default; opacity: 0.7; }
+.fusion-animations .liste-clips button:not(:disabled):hover { background: var(--wine-soft); }
+.fusion-animations .voir-plus-clips { margin-top: 4px; }
+
+/* Espace partenaire : barre latérale bordeaux (couleur de la charte, logo « couleur » au même fond) pour le
+   distinguer de l'espace des agents (encre). */
+.espace-partenaire .bo-barre { background: var(--wine); }
+.espace-partenaire .bo-espace, .espace-partenaire .bo-utilisateur { border-color: rgb(255 255 255 / 0.16); }
+.espace-partenaire .bo-espace > span, .espace-partenaire .bo-groupe, .espace-partenaire .bo-espace small, .espace-partenaire .bo-utilisateur small { color: #e7c6cc; }
+.espace-partenaire .bo-espace > .bo-espace-actuel > i { background: var(--cyan); color: var(--cyan-dark); }
+.espace-partenaire .bo-nav a { color: #f6e9eb; }
+.espace-partenaire .bo-nav a:hover { background: var(--wine-dark); color: #fff; }
+.espace-partenaire .bo-nav a.active { background: var(--chalk); color: var(--wine); }
+.espace-partenaire .bo-nav a b { background: var(--cyan); color: var(--cyan-dark); }
+.espace-partenaire .bo-aide { background: var(--wine-dark); }
+.espace-partenaire .bo-aide p { color: #e7c6cc; }
+.espace-partenaire .bo-aide button { background: rgb(255 255 255 / 0.14); }
+.espace-partenaire .bo-lien-visiteur { color: #f6e9eb; }
+.espace-partenaire .bo-barre-mobile { border-bottom: 3px solid var(--wine); }
+.espace-partenaire .bo-lien-visiteur { border-color: rgb(255 255 255 / 0.25); }
+.espace-partenaire .bo-lien-visiteur:hover { background: var(--wine-dark); }
+.espace-partenaire .bo-icone.sombre { border-color: rgb(255 255 255 / 0.25); color: #f6e9eb; }
+
+/* Emplacements d'affichage proposés par les partenaires (page des zones) et bouton de proposition (affiche). */
+.propositions-zones { margin: 0 0 18px; padding: 14px 16px; border: 1px solid #e7c27a; border-radius: 14px; background: #fffaf0; }
+.propositions-zones h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--wine); font-size: 16px; }
+.propositions-zones ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.propositions-zones li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 11px; background: #fff; }
+.propositions-zones li > svg { flex: none; color: var(--wine); }
+.propositions-zones li > div { flex: 1; min-width: 200px; }
+.propositions-zones strong, .propositions-zones small { display: block; }
+.propositions-zones small { margin-top: 2px; color: var(--muted); font-size: 13px; }
+.bloc-zone .proposer-emplacement { margin-top: 10px; }

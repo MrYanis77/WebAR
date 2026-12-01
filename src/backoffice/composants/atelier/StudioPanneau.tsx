@@ -284,12 +284,17 @@ export function SceneModeles({
   desactive,
   erreur,
   dossierPrioritaire,
+  reglages3d,
+  onReglages3d,
 }: {
   animation: Pick<Animation, 'type' | 'modeleId' | 'clipIndice' | 'lecture'>
   onAnimation: (p: Partial<Animation>) => void
   desactive?: boolean
   erreur?: boolean
   dossierPrioritaire?: string
+  /** Réglages du modèle (animations fusionnées désactivées). */
+  reglages3d?: Reglages3D
+  onReglages3d?: (r: Reglages3D) => void
 }) {
   const etat = useEtat()
   const fichier = etat.fichiers.find((f) => f.id === animation.modeleId)
@@ -316,7 +321,15 @@ export function SceneModeles({
 
   return (
     <PanneauSection id="scene" titre={fichier ? 'Modèle de la scène' : 'Choisissez un modèle 3D'} icone="cube" className="studio-scene">
-      <ChoixModele animation={animation} onChange={onAnimation} desactive={desactive || preparation} erreur={erreur} dossierPrioritaire={dossierPrioritaire} />
+      <ChoixModele
+        animation={animation}
+        onChange={onAnimation}
+        desactive={desactive || preparation}
+        erreur={erreur}
+        dossierPrioritaire={dossierPrioritaire}
+        reglages3d={reglages3d}
+        onReglages3d={onReglages3d}
+      />
       {fichier && !desactive && (
         <button type="button" className="btn btn-secondaire btn-bloc ajout-modele" onClick={() => setStudio(true)} disabled={preparation}>
           {preparation ? <span className="spinner" /> : <Icone nom="plus" taille={16} />}

@@ -11,6 +11,9 @@ import { useSession } from '../../session'
 import { formaterPoids, Onglets } from '../../ui'
 import { LIBELLES_ATELIER } from './ateliers'
 
+/** Animations fusionnées montrées avant « Voir plus » (la liste dépliée prenait tout l'écran). */
+const CLIPS_REPLIES = 4
+
 export type Outil = 'position' | 'rotation' | 'taille' | 'rendu' | 'fichier'
 
 export const OUTILS: Record<Outil, { libelle: string; icone: NomIcone; geste: string }> = {
@@ -458,6 +461,8 @@ export function ChoixModele({
   desactive,
   erreur,
   dossierPrioritaire,
+  reglages3d,
+  onReglages3d,
 }: {
   animation: Pick<Animation, 'type' | 'modeleId' | 'clipIndice' | 'lecture'>
   onChange: (p: Partial<Animation>) => void
@@ -466,7 +471,12 @@ export function ChoixModele({
   erreur?: boolean
   /** Dossier de l'affiche : ses modèles sont proposés en premier. */
   dossierPrioritaire?: string
+  /** Réglages du modèle : les animations fusionnées désactivées y sont gardées (clipsInactifs). */
+  reglages3d?: Reglages3D
+  onReglages3d?: (r: Reglages3D) => void
 }) {
+  /** Liste des animations fusionnées repliée au-delà de quelques lignes (« Voir plus » / « Voir moins »). */
+  const [toutesVisibles, setToutesVisibles] = useState(false)
   const etat = useEtat()
   // Un modèle appartient à un atelier : l'atelier affiche ne propose que les modèles affiche, l'atelier
   // spectacle que les modèles spectacle (boutons « Modèle affiche / Modèle spectacle » dans Fichiers).
@@ -547,13 +557,51 @@ export function ChoixModele({
               </select>
             </label>
           ) : (
-            <div className="liste-clips" aria-label="Animations fusionnées">
-              {clips.map((c, i) => (
-                <span key={`${i}-${c.nom}`} className="joue">
-                  <Icone nom="check" taille={11} /> {c.nom}
-                </span>
-              ))}
-            </div>
+            // Audit du 01/12 : chaque animation fusionnée se désactive d'un clic (elle ne joue plus avec les
+            // autres), et la liste, repliée, ne prend plus tout l'écran (« Voir plus » / « Voir moins »).
+            (() => {
+              const inactifs = reglages3d?.clipsInactifs ?? []
+              const basculer = (indice: number) => {
+                if (!reglages3d || !onReglages3d) return
+                const suivants = inactifs.includes(indice) ? inactifs.filter((x) => x !== indice) : [...inactifs, indice]
+                // Au moins une animation reste jouée.
+                if (suivants.length >= clips.length) return
+                onReglages3d({ ...reglages3d, clipsInactifs: suivants })
+              }
+              const montres = toutesVisibles ? clips : clips.slice(0, CLIPS_REPLIES)
+              const actives = clips.filter((c, i) => !inactifs.includes(c.indice ?? i)).length
+              return (
+                <>
+                  <small className="aide-champ">
+                    {actives} sur {clips.length} jouées ensemble. Cliquez sur une animation pour la désactiver ou la réactiver.
+                  </small>
+                  <div className="liste-clips" aria-label="Animations fusionnées">
+                    {montres.map((c, i) => {
+                      const indice = c.indice ?? i
+                      const joue = !inactifs.includes(indice)
+                      return (
+                        <button
+                          key={`${i}-${c.nom}`}
+                          type="button"
+                          className={joue ? 'joue' : 'inactif'}
+                          aria-pressed={joue}
+                          title={joue ? 'Désactiver cette animation' : 'Réactiver cette animation'}
+                          onClick={() => basculer(indice)}
+                          disabled={desactive || !onReglages3d || (joue && actives <= 1)}
+                        >
+                          <Icone nom={joue ? 'check' : 'fermer'} taille={11} /> {c.nom}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {clips.length > CLIPS_REPLIES && (
+                    <button type="button" className="btn btn-texte petit voir-plus-clips" onClick={() => setToutesVisibles(!toutesVisibles)} aria-expanded={toutesVisibles}>
+                      <Icone nom={toutesVisibles ? 'haut' : 'bas'} taille={13} /> {toutesVisibles ? 'Voir moins' : `Voir plus (${clips.length - CLIPS_REPLIES})`}
+                    </button>
+                  )}
+                </>
+              )
+            })()
           )}
         </div>
       )}

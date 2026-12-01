@@ -1,6 +1,7 @@
 // Module « animations » : création, dates de sortie et de fin, activation, choix de l'animation
 // intégrée au GLB, suppression si aucune affiche ne l'utilise (BF-21, BF-22, BF-25, BF-26, BF-39).
 import { Router } from 'express'
+import type { Prisma } from '../../generated/prisma/client.js'
 import { schemaAnimation, type DonneesAnimation } from '../../../src/commun/schemas.js'
 import { depuisLocal } from '../dates.js'
 import { prisma } from '../db.js'
@@ -70,6 +71,32 @@ async function preparer(u: Utilisateur, d: DonneesAnimation) {
   }
 }
 
+/**
+ * Dates liées (audit technique du 01/12 : « les affiches et le spectacle doivent avoir les mêmes dates ») :
+ * une affiche qui a repris les dates de son spectacle (même sortie et, s'il en a une, même fin) les suit
+ * quand le spectacle change de dates. Le spectacle de référence d'une affiche est l'animation mise en
+ * avant, sinon l'animation de spectacle qu'elle réutilise (même règle que l'éditeur d'affiche). Une affiche
+ * aux dates personnalisées n'est pas touchée.
+ */
+async function suivreDatesDuSpectacle(tx: Prisma.TransactionClient, avant: { id: number; debut: Date; fin: Date | null }, apres: { debut: Date; fin: Date | null }) {
+  const memeDate = (x: Date | null, y: Date | null) => (x?.getTime() ?? null) === (y?.getTime() ?? null)
+  if (memeDate(avant.debut, apres.debut) && memeDate(avant.fin, apres.fin)) return
+  const liees = await tx.affiche.findMany({
+    where: {
+      OR: [{ animation_lieu_id: avant.id }, { animation_lieu_id: null, animation_affiche_id: avant.id }],
+      debut: avant.debut,
+      ...(avant.fin ? { fin: avant.fin } : {}),
+    },
+    select: { id: true, fin: true },
+  })
+  for (const a of liees) {
+    // Spectacle sans date de fin : l'affiche garde la sienne (une affiche a toujours une fin).
+    const fin = apres.fin ?? a.fin
+    if (fin <= apres.debut) continue
+    await tx.affiche.update({ where: { id: a.id }, data: { debut: apres.debut, fin, modifie_le: new Date() } })
+  }
+}
+
 async function repondre(id: number) {
   const [a, proprio, lancements] = await Promise.all([
     prisma.animation.findUniqueOrThrow({ where: { id }, include: inclus }),
@@ -124,6 +151,7 @@ routesAnimations.patch('/:id', valider(schemaAnimation), async (req, res) => {
   await prisma.$transaction(async (tx) => {
     await tx.animation.update({ where: { id: existante.id }, data: { ...donnees, statut, modifie_le: new Date() } })
     await journaliser(auteur(req), 'MODIFICATION', 'Animation', existante.id, donnees.titre, undefined, tx)
+    if (existante.type === 'LIEU') await suivreDatesDuSpectacle(tx, existante, donnees)
   })
   // Spectacle d'un partenaire modifié : il repasse en brouillon jusqu'à sa nouvelle validation.
   if (spectaclePartenaire && donnees.lieu_id) await repasserEnBrouillon(donnees.lieu_id)

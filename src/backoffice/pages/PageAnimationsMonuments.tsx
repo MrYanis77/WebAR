@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Icone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
-import { animationActive, basculerAnimation, supprimerAnimation, useEtat } from '../../commun/store'
+import { animationActive, basculerAnimation, nomProprietaire, supprimerAnimation, useEtat } from '../../commun/store'
 import type { Animation } from '../../commun/types'
 import { BadgeStatut, DialogueSuppression, EnTetePage, formaterDate, Interrupteur, Onglets, useToast, Vide } from '../ui'
 
@@ -26,9 +26,12 @@ export default function PageAnimationsMonuments() {
   const lieuFiltre = params.get('lieu') ?? ''
   const [filtre, setFiltre] = useState<Filtre>('toutes')
   const [aSupprimer, setASupprimer] = useState<Animation | null>(null)
-  const [lieuNouvelle, setLieuNouvelle] = useState(lieuFiltre || etat.lieux[0]?.id || '')
+  // Audit du 01/12 : le spectacle d'un partenaire (et ses animations) n'apparaît ici qu'une fois validé par la
+  // mairie ; avant, il se traite depuis « Tous les spectacles » (Valider, Refuser, Examiner).
+  const lieux = etat.lieux.filter((l) => !l.proprietaireId || l.validation === 'VALIDE')
+  const [lieuNouvelle, setLieuNouvelle] = useState(lieuFiltre || lieux.find((l) => !l.proprietaireId)?.id || '')
 
-  const toutes = etat.animations.filter((a) => a.type === 'LIEU' && (!lieuFiltre || a.lieuId === lieuFiltre))
+  const toutes = etat.animations.filter((a) => a.type === 'LIEU' && lieux.some((l) => l.id === a.lieuId) && (!lieuFiltre || a.lieuId === lieuFiltre))
   const liste = toutes.filter((a) => filtre === 'toutes' || etatAnimation(a).cle === filtre).sort((a, b) => b.debut.localeCompare(a.debut))
   const compte = (f: Filtre) => toutes.filter((a) => etatAnimation(a).cle === f).length
   const ouvrir = (lieuId: string, animationId: string) => navigate(`/backoffice/lieux/${lieuId}`, { state: { etape: 4, animationId } })
@@ -39,12 +42,12 @@ export default function PageAnimationsMonuments() {
         titre="Animations 3D des spectacles"
         description="Chaque animation est rattachée à un spectacle : le visiteur la voit en réalité augmentée quand il est sur place, entre la date de sortie et la date de fin."
         actions={
-          etat.lieux.length > 0 && (
+          lieux.length > 0 && (
             <div className="ajout-animation">
               <label className="select-compact">
                 <Icone nom="pin" taille={15} />
                 <select value={lieuNouvelle} onChange={(e) => setLieuNouvelle(e.target.value)} aria-label="Spectacle de la nouvelle animation">
-                  {etat.lieux.map((l) => (
+                  {lieux.filter((l) => !l.proprietaireId).map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.nom}
                     </option>
@@ -75,7 +78,7 @@ export default function PageAnimationsMonuments() {
             <Icone nom="filtre" taille={15} />
             <select value={lieuFiltre} onChange={(e) => setParams(e.target.value ? { lieu: e.target.value } : {})} aria-label="Filtrer par spectacle">
               <option value="">Tous les spectacles</option>
-              {etat.lieux.map((l) => (
+              {lieux.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.nom}
                 </option>
@@ -113,7 +116,16 @@ export default function PageAnimationsMonuments() {
                         <strong>{a.titre}</strong>
                         <small className="cellule-detail">{modele ? `Modèle : ${modele.nomOriginal}` : 'Aucun modèle'}</small>
                       </td>
-                      <td>{lieu?.nom ?? '—'}</td>
+                      <td>
+                        {lieu?.nom ?? '—'}
+                        {lieu?.proprietaireId && (
+                          <small className="cellule-detail">
+                            <span className="pill pill-partenaire">
+                              <Icone nom="utilisateurs" taille={11} /> Partenaire · {nomProprietaire(etat, lieu.proprietaireId)}
+                            </span>
+                          </small>
+                        )}
+                      </td>
                       <td>
                         Du {formaterDate(a.debut, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                         <small className="cellule-detail">{a.fin ? `au ${formaterDate(a.fin, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'sans date de fin'}</small>
@@ -135,12 +147,15 @@ export default function PageAnimationsMonuments() {
                       </td>
                       <td>
                         <div className="actions-ligne">
+                          {/* Animation d'un partenaire : examinée, pas modifiée ni supprimée par la mairie (audit du 01/12). */}
                           <button type="button" className="btn btn-secondaire petit" onClick={() => lieu && ouvrir(lieu.id, a.id)} disabled={!lieu}>
-                            <Icone nom="crayon" taille={13} /> Modifier
+                            <Icone nom={lieu?.proprietaireId ? 'oeil' : 'crayon'} taille={13} /> {lieu?.proprietaireId ? 'Examiner' : 'Modifier'}
                           </button>
-                          <button type="button" className="bo-icone" onClick={() => setASupprimer(a)} aria-label={`Supprimer ${a.titre}`} title="Supprimer">
-                            <Icone nom="poubelle" taille={14} />
-                          </button>
+                          {!lieu?.proprietaireId && (
+                            <button type="button" className="bo-icone" onClick={() => setASupprimer(a)} aria-label={`Supprimer ${a.titre}`} title="Supprimer">
+                              <Icone nom="poubelle" taille={14} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
