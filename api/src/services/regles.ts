@@ -37,6 +37,18 @@ export async function conditionsAffiche(afficheId: number): Promise<Conditions |
   }
 }
 
+/**
+ * Animation montrée par le QR code d'une affiche publiée et dans sa période. Ce sont les dates de
+ * l'affiche qui comptent, pas celles de l'animation : un spectacle (animation de lieu) réutilisé par une
+ * affiche peut être terminé sur son lieu alors que l'affiche est encore placardée. Seuls comptent :
+ *  - le retrait ou la suspension par la mairie (CR-11) ;
+ *  - pour une animation propre à l'affiche, son activation (publiée).
+ */
+export function animationAfficheDiffusable(a: { statut: string; type: string }) {
+  if (a.statut === 'SUSPENDUE' || a.statut === 'RETIREE') return false
+  return a.type === 'LIEU' || a.statut === 'PUBLIEE'
+}
+
 /** Animation diffusée maintenant : publiée, dans sa période, propriétaire non suspendu (BF-22, CR-11). */
 export function animationActive(a: { statut: string; debut: Date; fin: Date | null }, maintenant = new Date()) {
   return a.statut === 'PUBLIEE' && a.debut <= maintenant && (!a.fin || a.fin >= maintenant)

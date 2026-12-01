@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { aProximite, dansZone as estDansZone, distanceM, formaterDistance, minutesAPied, type Coordonnees } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
@@ -80,6 +80,8 @@ export default function PageCarte() {
   const [repliee, setRepliee] = useState(false)
   /** Fiche masquée par sa croix : la carte est entièrement visible ; un repère touché la rouvre. */
   const [ficheFermee, setFicheFermee] = useState(false)
+  // « Explorer » (barre du bas) touché alors que la carte est déjà ouverte : la fiche fermée revient.
+  const appuiExplorer = (useLocation().state as { explorer?: number } | null)?.explorer
   const [itin, setItin] = useState<EtatItineraire | null>(null)
   const [mode, setMode] = useState<ModeTrajet>('pied')
   const requete = useRef<AbortController | null>(null)
@@ -252,6 +254,15 @@ export default function PageCarte() {
     const l = lieux.find((x) => x.id === id)
     if (l && !itin) centrerSur(l)
   }
+
+  useEffect(() => {
+    if (!appuiExplorer) return
+    if (ficheFermee) setSens('remontee')
+    setAfficheChoisie(null)
+    setFicheFermee(false)
+    // Seul un nouvel appui sur « Explorer » relance cet effet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appuiExplorer])
 
   // ------------------------------------------------------------ fiches qui défilent (glisser, flèches, points)
   // Les points laissaient croire à un carrousel qui ne glissait pas (retours) : la fiche suit maintenant le

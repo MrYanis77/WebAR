@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Icone, type NomIcone } from '../commun/Icone'
 import { Logo } from '../commun/Logo'
-import { deconnexion, useEtat, useNotifications, type EtatDonnees } from '../commun/store'
+import { deconnexion, marquerNotificationsLues, supprimerNotifications, useEtat, useNotifications, type EtatDonnees } from '../commun/store'
 import type { Role, Session } from '../commun/types'
 import './backoffice.css'
 import { signalementsDuPartenaire } from './session'
-import { PageConnexion, PageInscription } from './pages/Acces'
+import { PageConnexion, PageInscription, PageMotDePasseOublie, PageReinitialisation } from './pages/Acces'
+import PageComptes from './pages/PageComptes'
+import PageMonCompte from './pages/PageMonCompte'
 import PageAffiches from './pages/PageAffiches'
 import PageCharte from './pages/PageCharte'
 import PageEditeurAffiche from './pages/PageEditeurAffiche'
@@ -47,15 +49,22 @@ const NAVIGATION: { groupe?: string; elements: ElementNav[] }[] = [
     groupe: 'Contenus',
     elements: [
       // Un spectacle (lieu + animation 3D) se voit sur place ; une zone d'affichage sert aux affiches.
+      // Les partenaires proposent leurs spectacles ; un agent les valide (badge : propositions en attente).
       {
         to: '/backoffice/lieux',
         libelle: 'Spectacles',
         icone: 'pin',
-        role: 'AGENT',
         sous: [
-          { to: '/backoffice/lieux', libelle: 'Tous les spectacles', icone: 'carte', exact: true },
-          { to: '/backoffice/lieux/animations', libelle: 'Animations 3D', icone: 'cube' },
-          { to: '/backoffice/lieux/nouveau', libelle: 'Créer un spectacle', icone: 'plus' },
+          {
+            to: '/backoffice/lieux',
+            libelle: 'Tous les spectacles',
+            libellePartenaire: 'Mes spectacles',
+            icone: 'carte',
+            exact: true,
+            badge: (e, s) => (s.role === 'AGENT' ? e.lieux.filter((l) => l.validation === 'PROPOSE').length : 0),
+          },
+          { to: '/backoffice/lieux/animations', libelle: 'Animations 3D', icone: 'cube', role: 'AGENT' },
+          { to: '/backoffice/lieux/nouveau', libelle: 'Créer un spectacle', libellePartenaire: 'Proposer un spectacle', icone: 'plus' },
         ],
       },
       {
@@ -81,7 +90,9 @@ const NAVIGATION: { groupe?: string; elements: ElementNav[] }[] = [
   {
     groupe: 'Contrôle',
     elements: [
-      { to: '/backoffice/partenaires', libelle: 'Partenaires', icone: 'utilisateurs', role: 'AGENT', badge: (e) => e.partenaires.filter((p) => p.statut === 'EN_ATTENTE').length },
+      // Tous les comptes (agents et partenaires) : consulter, créer, modifier.
+      { to: '/backoffice/comptes', libelle: 'Comptes', icone: 'utilisateurs', role: 'AGENT' },
+      { to: '/backoffice/partenaires', libelle: 'Inscriptions partenaires', icone: 'check', role: 'AGENT', badge: (e) => e.partenaires.filter((p) => p.statut === 'EN_ATTENTE').length },
       { to: '/backoffice/signalements', libelle: 'Signalements', icone: 'drapeau', role: 'AGENT', badge: (e) => e.signalements.filter((s) => s.statut !== 'TRAITE').length },
       { to: '/backoffice/moderation', libelle: 'Modération', icone: 'marteau', role: 'AGENT', badge: (e) => e.decisions.filter((d) => d.reexamenDemande).length },
       { to: '/backoffice/journal', libelle: 'Journal', icone: 'historique', role: 'AGENT' },
@@ -92,38 +103,124 @@ const NAVIGATION: { groupe?: string; elements: ElementNav[] }[] = [
     elements: [
       { to: '/backoffice/mes-signalements', libelle: 'Signalements reçus', icone: 'drapeau', role: 'PARTENAIRE', badge: (e, s) => signalementsDuPartenaire(e, s.partenaireId).filter((x) => x.statut !== 'TRAITE').length },
       { to: '/backoffice/charte', libelle: 'Charte d’utilisation', icone: 'bouclier', role: 'PARTENAIRE' },
+      { to: '/backoffice/mon-compte', libelle: 'Mon compte', icone: 'reglages' },
     ],
   },
   { groupe: 'Suivi', elements: [{ to: '/backoffice/statistiques', libelle: 'Statistiques', icone: 'graphique' }] },
 ]
 
-/** Dernières notifications du compte (journal filtré par l'API) ; elles sont aussi envoyées par mail. */
+/** Libellés lisibles des actions du journal montrées en notification. */
+const LIBELLES_NOTIF: Record<string, string> = {
+  SIGNALEMENT: 'Nouveau signalement',
+  INSCRIPTION: 'Inscription à vérifier',
+  REEXAMEN_DEMANDE: 'Réexamen demandé',
+  REPONSE_PARTENAIRE: 'Réponse d’un partenaire',
+  ZONE_PROPOSEE: 'Zone d’affichage proposée',
+  ZONE_ATTRIBUEE: 'Zone d’affichage attribuée',
+  IMPORT_FICHIER: 'Fichier importé',
+  SPECTACLE_PROPOSE: 'Spectacle proposé',
+  SPECTACLE_VALIDE: 'Spectacle validé',
+  SPECTACLE_REFUSE: 'Spectacle refusé',
+  COMPTE_VERIFIE: 'Compte vérifié',
+  COMPTE_REFUSE: 'Compte refusé',
+  COMPTE_MODIFIE: 'Compte modifié',
+  SUSPENSION: 'Compte suspendu',
+  REACTIVATION: 'Compte réactivé',
+  DECISION_MAINTENIR: 'Contenu maintenu',
+  DECISION_SUSPENDRE: 'Contenu suspendu',
+  DECISION_SUPPRIMER: 'Contenu retiré',
+  DECISION_REACTIVER: 'Contenu réactivé',
+  REEXAMEN_CLOS: 'Réexamen clos',
+}
+const libelleNotif = (action: string) => LIBELLES_NOTIF[action] ?? action.charAt(0) + action.slice(1).replace(/_/g, ' ').toLowerCase()
+
+/**
+ * Notifications du compte (journal filtré par l'API ; aussi envoyées par mail). La cloche montre le nombre
+ * de nouvelles ; la fenêtre se ferme par sa croix (ou Échap, ou un clic ailleurs) ; chaque notification
+ * se supprime, ou toutes d'un coup.
+ */
 function Notifications() {
   const [ouvert, setOuvert] = useState(false)
+  const cadre = useRef<HTMLDivElement>(null)
   const elements = useNotifications(true).data ?? []
+  const nouvelles = elements.filter((n) => n.nouvelle).length
+  const fermer = () => setOuvert(false)
+
+  useEffect(() => {
+    if (!ouvert) return
+    const clic = (e: MouseEvent) => cadre.current && !cadre.current.contains(e.target as Node) && fermer()
+    const touche = (e: KeyboardEvent) => e.key === 'Escape' && fermer()
+    document.addEventListener('mousedown', clic)
+    document.addEventListener('keydown', touche)
+    return () => {
+      document.removeEventListener('mousedown', clic)
+      document.removeEventListener('keydown', touche)
+    }
+  }, [ouvert])
+
+  function basculer() {
+    const suivant = !ouvert
+    setOuvert(suivant)
+    // À la fermeture, les notifications vues ne comptent plus comme nouvelles.
+    if (!suivant && nouvelles) void marquerNotificationsLues().catch(() => {})
+  }
+
   return (
-    <div className="notifications">
-      <button type="button" className="bo-icone notif" onClick={() => setOuvert(!ouvert)} aria-expanded={ouvert} aria-label="Notifications">
-        <Icone nom="cloche" taille={18} />
+    <div className="notifications" ref={cadre}>
+      <button
+        type="button"
+        className={`bo-icone notif ${nouvelles ? 'active' : ''}`}
+        onClick={basculer}
+        aria-expanded={ouvert}
+        aria-label={nouvelles ? `Notifications : ${nouvelles} nouvelle${nouvelles > 1 ? 's' : ''}` : 'Notifications'}
+        title={nouvelles ? `${nouvelles} nouvelle${nouvelles > 1 ? 's' : ''} notification${nouvelles > 1 ? 's' : ''}` : 'Notifications'}
+      >
+        <Icone nom={nouvelles ? 'clocheActive' : 'cloche'} taille={19} />
+        {nouvelles > 0 && <span className="compteur-notif">{nouvelles > 99 ? '99+' : nouvelles}</span>}
       </button>
       {ouvert && (
-        <div className="popover" role="dialog" aria-label="Notifications">
-          <strong>Notifications</strong>
-          <small>Également envoyées par mail (Mailpit en local)</small>
+        <div className="popover notifs" role="dialog" aria-label="Notifications">
+          <div className="tete-notifs">
+            <div>
+              <strong>Notifications{nouvelles ? ` · ${nouvelles} nouvelle${nouvelles > 1 ? 's' : ''}` : ''}</strong>
+              <small>Également envoyées par mail</small>
+            </div>
+            <button
+              type="button"
+              className="fermer-notifs"
+              aria-label="Fermer les notifications"
+              onClick={() => {
+                setOuvert(false)
+                if (nouvelles) void marquerNotificationsLues().catch(() => {})
+              }}
+            >
+              <Icone nom="fermer" taille={18} />
+            </button>
+          </div>
           <ul>
             {elements.map((j) => (
-              <li key={j.id}>
+              <li key={j.id} className={j.nouvelle ? 'nouvelle' : ''}>
                 <span className="point" />
                 <div>
-                  <b>{j.action.replace(/_/g, ' ').toLowerCase()}</b> — {j.objet}
+                  <b>{libelleNotif(j.action)}</b> — {j.objet}
                   <small>
                     {j.auteur} · {new Date(j.date).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </small>
                 </div>
+                <button type="button" className="supprimer-notif" aria-label={`Supprimer la notification « ${libelleNotif(j.action)} — ${j.objet} »`} title="Supprimer" onClick={() => void supprimerNotifications(j.id)}>
+                  <Icone nom="poubelle" taille={14} />
+                </button>
               </li>
             ))}
-            {elements.length === 0 && <li>Aucune notification.</li>}
+            {elements.length === 0 && <li className="vide-notifs">Aucune notification.</li>}
           </ul>
+          {elements.length > 1 && (
+            <div className="pied-notifs">
+              <button type="button" className="btn btn-texte petit" onClick={() => void supprimerNotifications()}>
+                <Icone nom="poubelle" taille={13} /> Tout supprimer
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -322,6 +419,10 @@ export default function BackOffice() {
     <Routes>
       <Route path="connexion" element={<PageConnexion />} />
       <Route path="inscription" element={<PageInscription />} />
+      <Route path="mot-de-passe-oublie" element={<PageMotDePasseOublie />} />
+      <Route path="reinitialisation" element={<PageReinitialisation />} />
+      <Route path="mon-compte" element={<Protegee><PageMonCompte /></Protegee>} />
+      <Route path="comptes" element={<Protegee role="AGENT"><PageComptes /></Protegee>} />
       <Route index element={<Protegee><PageTableauDeBord /></Protegee>} />
       {/* Animations de spectacle : avec les spectacles ; animations d'affiche : avec les affiches. */}
       <Route path="animations" element={<Protegee><RedirectionAnimations /></Protegee>} />
@@ -335,10 +436,10 @@ export default function BackOffice() {
       <Route path="statistiques" element={<Protegee><PageStatistiques /></Protegee>} />
       <Route path="charte" element={<Protegee><PageCharte /></Protegee>} />
       <Route path="mes-signalements" element={<Protegee role="PARTENAIRE"><PageMesSignalements /></Protegee>} />
-      <Route path="lieux" element={<Protegee role="AGENT"><PageLieux /></Protegee>} />
+      <Route path="lieux" element={<Protegee><PageLieux /></Protegee>} />
       <Route path="lieux/animations" element={<Protegee role="AGENT"><PageAnimationsMonuments /></Protegee>} />
-      <Route path="lieux/nouveau" element={<Protegee role="AGENT"><PageEditeurMonument /></Protegee>} />
-      <Route path="lieux/:id" element={<Protegee role="AGENT"><PageEditeurMonument /></Protegee>} />
+      <Route path="lieux/nouveau" element={<Protegee><PageEditeurMonument /></Protegee>} />
+      <Route path="lieux/:id" element={<Protegee><PageEditeurMonument /></Protegee>} />
       <Route path="score" element={<Protegee role="AGENT"><PageScore /></Protegee>} />
       <Route path="partenaires" element={<Protegee role="AGENT"><PagePartenaires /></Protegee>} />
       <Route path="signalements" element={<Protegee role="AGENT"><PageSignalements /></Protegee>} />

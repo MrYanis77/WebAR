@@ -35,7 +35,7 @@ const de: Record<CleTexte, string> = {
   'carte.replier': "Karte einklappen",
 
   'prox.titre': 'Sie sind angekommen!',
-  'prox.texte': '{lieu} ist weniger als {r} m entfernt. Die Show kann beginnen.',
+  'prox.texte': '{lieu} · weniger als {r} m entfernt',
   'prox.action': 'Starten',
 
   'lieu.emblematique': 'WAHRZEICHEN',
@@ -327,6 +327,8 @@ const de: Record<CleTexte, string> = {
   'affiches.surCarte': 'Auf der Karte',
   'affiches.voirMonument': 'Die Show',
   'carte.afficheIci': 'ANIMIERTES PLAKAT',
+  'scanner.visezQr': 'Richten Sie die Kamera auf den QR-Code eines Plakats',
+  'scanner.qrInconnu': 'Dieser QR-Code gehört zu keinem Mira-Plakat',
   'scanner.demarrage': 'Kamera wird geöffnet…',
   'scanner.quitter': 'Scanner schließen',
   'scanner.sansCamera': 'Kamera nicht verfügbar',
@@ -354,6 +356,7 @@ const de: Record<CleTexte, string> = {
   'scanner.lancer': 'Starten',
   'scanner.surPlace': 'Sie sind da',
   'ra.terminer': 'Show beenden',
+  'ra.terminerCourt': 'Beenden',
   'ra.evenementAssocie': 'ZUGEHÖRIGE VERANSTALTUNG',
   'ra.continuer': 'Weiter zur Karte',
   'ra.revoir': 'Erneut ansehen',

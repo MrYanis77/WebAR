@@ -13,6 +13,7 @@ import type {
   Partenaire,
   Reglages3D,
   Signalement,
+  Utilisateur,
   Zone,
 } from '../../../src/commun/types.js'
 import { prisma } from '../db.js'
@@ -70,7 +71,7 @@ export function serialiserFichier(f: FichierAvecClips, proprio: Proprietaires): 
   }
 }
 
-type LieuComplet = Prisma.lieuGetPayload<{ include: { fichier: true } }>
+type LieuComplet = Prisma.lieuGetPayload<{ include: { fichier: true } }> & { compte?: { partenaire: { id: number } | null } | null }
 
 export function serialiserLieu(l: LieuComplet): Lieu {
   return {
@@ -94,6 +95,9 @@ export function serialiserLieu(l: LieuComplet): Lieu {
     scoreMajLe: versLocal(l.score_maj_le),
     actif: l.actif,
     accesLibre: l.acces_libre,
+    proprietaireId: l.proprietaire_id ? String(l.compte?.partenaire?.id ?? `compte-${l.proprietaire_id}`) : undefined,
+    validation: l.validation,
+    motifValidation: l.motif_validation ?? undefined,
   }
 }
 
@@ -272,4 +276,27 @@ export function serialiserJournal(j: Prisma.journalGetPayload<object>): EntreeJo
 export async function compterStatistiques(type: 'SCAN' | 'LANCEMENT', champ: 'affiche_id' | 'animation_id') {
   const groupes = await prisma.statistique.groupBy({ by: [champ], where: { type }, _count: { _all: true } })
   return new Map(groupes.map((g) => [g[champ] as number, g._count._all]))
+}
+
+type CompteComplet = Prisma.compteGetPayload<{ include: { partenaire: true; acceptation_charte: true } }>
+
+/** Compte pour la page « Comptes » (agents) et « Mon compte ». */
+export function serialiserUtilisateur(c: CompteComplet): Utilisateur {
+  const charte = [...c.acceptation_charte].sort((a, b) => b.acceptee_le.getTime() - a.acceptee_le.getTime())[0]
+  return {
+    id: String(c.id),
+    role: c.role,
+    nom: c.nom_affiche,
+    email: c.email,
+    statut: c.statut,
+    motifStatut: c.motif_statut ?? undefined,
+    creeLe: versLocal(c.cree_le),
+    derniereConnexion: versLocal(c.derniere_connexion),
+    partenaireId: c.partenaire ? String(c.partenaire.id) : undefined,
+    nomStructure: c.partenaire?.nom_structure,
+    secteur: c.partenaire?.secteur,
+    adresse: c.partenaire?.adresse,
+    contactTelephone: c.partenaire?.contact_telephone ?? undefined,
+    charteAccepteeLe: versLocal(charte?.acceptee_le),
+  }
 }

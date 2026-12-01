@@ -37,6 +37,10 @@ export interface Lieu {
   scoreMajLe?: string
   actif: boolean
   accesLibre: boolean
+  /** Spectacle proposé par un partenaire (vide : la Ville) et son état de validation par la mairie. */
+  proprietaireId?: string
+  validation?: ValidationLieu
+  motifValidation?: string
 }
 
 export interface Compte {
@@ -333,3 +337,29 @@ export interface PointStat {
   scans: number
   lancements: number
 }
+
+/** Compte (agent ou partenaire) tel que la page « Comptes » des agents et « Mon compte » le montrent. */
+export interface Utilisateur {
+  id: string
+  role: Role
+  nom: string
+  email: string
+  statut: StatutCompte
+  motifStatut?: string
+  creeLe: string
+  derniereConnexion?: string
+  partenaireId?: string
+  nomStructure?: string
+  secteur?: string
+  adresse?: string
+  contactTelephone?: string
+  charteAccepteeLe?: string
+}
+
+/** Notification de l'espace : entrée du journal, avec son état de lecture. */
+export interface Notification extends EntreeJournal {
+  nouvelle: boolean
+}
+
+/** Spectacle proposé par un partenaire : validé ou refusé par un agent. */
+export type ValidationLieu = 'VALIDE' | 'BROUILLON' | 'PROPOSE' | 'REFUSE'

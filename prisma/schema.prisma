@@ -141,8 +141,13 @@ model compte {
   echecs_connexion                         Int                  @default(0) @db.UnsignedTinyInt
   bloque_jusqua                            DateTime?            @db.DateTime(0)
   derniere_connexion                       DateTime?            @db.DateTime(0)
+  jeton_reinit_hash                        String?              @db.Char(64)
+  jeton_reinit_expire                      DateTime?            @db.DateTime(0)
+  notifications_lues_le                    DateTime?            @db.DateTime(0)
   cree_le                                  DateTime             @default(now()) @db.DateTime(0)
   acceptation_charte                       acceptation_charte[]
+  lieu                                     lieu[]
+  notification_masquee                     notification_masquee[]
   affiche                                  affiche[]
   animation                                animation[]
   decision_decision_agent_idTocompte       decision[]           @relation("decision_agent_idTocompte")
@@ -258,6 +263,7 @@ model journal {
   details        String?  @db.LongText
   cree_le        DateTime @default(now())
   compte         compte?  @relation(fields: [auteur_id], references: [id], onUpdate: Restrict, map: "fk_journal_auteur")
+  notification_masquee notification_masquee[]
 
   @@index([auteur_id], map: "fk_journal_auteur")
   @@index([action], map: "ix_journal_action")
@@ -265,8 +271,20 @@ model journal {
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model notification_masquee {
+  compte_id  Int     @db.UnsignedInt
+  journal_id BigInt  @db.UnsignedBigInt
+  compte     compte  @relation(fields: [compte_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_notif_compte")
+  journal    journal @relation(fields: [journal_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_notif_journal")
+
+  @@id([compte_id, journal_id])
+  @@index([journal_id], map: "fk_notif_journal")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model lieu {
   id               Int            @id @default(autoincrement()) @db.UnsignedInt
+  proprietaire_id  Int?           @db.UnsignedInt
   nom              String         @db.VarChar(150)
   nom_court        String         @db.VarChar(20)
   categorie_fr     String         @db.VarChar(80)
@@ -289,15 +307,19 @@ model lieu {
   etat_match       String?        @db.VarChar(40)
   score_maj_le     DateTime?      @db.DateTime(0)
   actif            Boolean        @default(true)
+  validation       lieu_validation @default(VALIDE)
+  motif_validation String?        @db.VarChar(500)
   cree_le          DateTime       @default(now()) @db.DateTime(0)
   modifie_le       DateTime       @default(now()) @db.DateTime(0)
   affiche          affiche[]
   animation        animation[]
   cible            cible[]
   fichier          fichier?       @relation(fields: [visuel_id], references: [id], onUpdate: Restrict, map: "fk_lieu_visuel")
+  compte           compte?        @relation(fields: [proprietaire_id], references: [id], onUpdate: Restrict, map: "fk_lieu_proprietaire")
   photo_facade     photo_facade[]
 
   @@index([visuel_id], map: "fk_lieu_visuel")
+  @@index([proprietaire_id], map: "fk_lieu_proprietaire")
   @@index([actif], map: "ix_lieu_actif")
 }
 
@@ -503,4 +525,11 @@ enum affiche_statut {
 enum animation_affiche_position {
   DEVANT
   DESSUS
+}
+
+enum lieu_validation {
+  VALIDE
+  BROUILLON
+  PROPOSE
+  REFUSE
 }

@@ -491,7 +491,7 @@ export function ChoixModele({
             <optgroup key={nomGroupe} label={nomGroupe}>
               {liste.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.nomOriginal} · {formaterPoids(f.tailleOctets)}
+                  {f.nomOriginal}
                 </option>
               ))}
             </optgroup>
@@ -505,34 +505,76 @@ export function ChoixModele({
           {imp.erreur}
         </p>
       )}
-      {fichier && (
-        <small className={`budget-ligne ${depasse ? 'depasse' : ''}`}>
-          <Icone nom={depasse ? 'alerte' : 'check'} taille={13} />
-          {formaterPoids(fichier.tailleOctets)} · {(fichier.nbTriangles ?? 0).toLocaleString('fr-FR')} / {budget.triangles.toLocaleString('fr-FR')} triangles
-          {depasse && ' — allégez-le dans l’outil « Fichier »'}
+      {/* Poids et triangles retirés (audit du 30/11 : pas nécessaires) ; seul un modèle trop lourd est signalé. */}
+      {depasse && (
+        <small className="budget-ligne depasse">
+          <Icone nom="alerte" taille={13} />
+          Modèle trop lourd pour les téléphones : allégez-le dans « Rendu et fichier ».
+        </small>
+      )}
+      {/* Animations intégrées au modèle (audit du 01/12 : « on ne peut plus fusionner les animations ») :
+          le choix est présenté clairement — les fusionner (toutes jouées ensemble) ou n'en jouer qu'une. */}
+      {clips.length > 1 && (
+        <div className="fusion-animations" role="group" aria-label="Animations du modèle">
+          <span className="titre-fusion">
+            <Icone nom="lecture" taille={15} /> Animations du modèle ({clips.length})
+          </span>
+          <div className="choix-fusion">
+            <label className={animation.clipIndice === undefined ? 'actif' : ''}>
+              <input type="radio" name="fusion-animations" checked={animation.clipIndice === undefined} onChange={() => onChange({ clipIndice: undefined })} disabled={desactive} />
+              <span>
+                <strong>Fusionner les animations</strong>
+                <small>Les {clips.length} animations jouent ensemble, en même temps.</small>
+              </span>
+            </label>
+            <label className={animation.clipIndice !== undefined ? 'actif' : ''}>
+              <input type="radio" name="fusion-animations" checked={animation.clipIndice !== undefined} onChange={() => onChange({ clipIndice: clips[0].indice ?? 0 })} disabled={desactive} />
+              <span>
+                <strong>Jouer une seule animation</strong>
+                <small>Choisissez laquelle ci-dessous.</small>
+              </span>
+            </label>
+          </div>
+          {animation.clipIndice !== undefined ? (
+            <label className="champ">
+              <span className="etiquette">Animation jouée</span>
+              <select value={animation.clipIndice} onChange={(e) => onChange({ clipIndice: Number(e.target.value) })} disabled={desactive}>
+                {clips.map((c, i) => (
+                  <option key={`${i}-${c.nom}`} value={c.indice ?? i}>
+                    {c.nom} · {virgule(c.dureeS)} s
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="liste-clips" aria-label="Animations fusionnées">
+              {clips.map((c, i) => (
+                <span key={`${i}-${c.nom}`} className="joue">
+                  <Icone nom="check" taille={11} /> {c.nom}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {clips.length === 1 && (
+        <small className="budget-ligne">
+          <Icone nom="lecture" taille={13} /> Animation du modèle : {clips[0].nom} · {virgule(clips[0].dureeS)} s
         </small>
       )}
       {clips.length > 0 && (
-        <div className="grille-champs serree">
-          <label className="champ">
-            <span className="etiquette">Animation du modèle</span>
-            <select value={animation.clipIndice ?? ''} onChange={(e) => onChange({ clipIndice: e.target.value === '' ? undefined : Number(e.target.value) })} disabled={desactive}>
-              <option value="">Toutes ensemble</option>
-              {clips.map((c, i) => (
-                <option key={`${i}-${c.nom}`} value={c.indice ?? i}>
-                  {c.nom} · {virgule(c.dureeS)} s
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="champ">
-            <span className="etiquette">Lecture</span>
-            <select value={animation.lecture ?? 'BOUCLE'} onChange={(e) => onChange({ lecture: e.target.value as 'BOUCLE' | 'UNE_FOIS' })} disabled={desactive}>
-              <option value="BOUCLE">En boucle</option>
-              <option value="UNE_FOIS">Une seule fois</option>
-            </select>
-          </label>
-        </div>
+        <label className="champ">
+          <span className="etiquette">Lecture</span>
+          <select value={animation.lecture ?? 'BOUCLE'} onChange={(e) => onChange({ lecture: e.target.value as 'BOUCLE' | 'UNE_FOIS' })} disabled={desactive}>
+            <option value="BOUCLE">En boucle</option>
+            <option value="UNE_FOIS">Une seule fois</option>
+          </select>
+        </label>
+      )}
+      {fichier && clips.length === 0 && (
+        <small className="budget-ligne">
+          <Icone nom="info" taille={13} /> Ce modèle n’a pas d’animation intégrée. Pour en fusionner plusieurs, ajoutez un modèle animé à la scène.
+        </small>
       )}
     </div>
   )

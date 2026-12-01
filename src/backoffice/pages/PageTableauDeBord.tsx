@@ -91,7 +91,7 @@ export default function PageTableauDeBord() {
           {agent ? (
             <Panneau titre="À traiter" action={<Link to="/backoffice/signalements" className="lien-panneau">Tout voir <Icone nom="droite" taille={14} /></Link>}>
               <ul className="liste-alertes">
-                <li>
+                <li className="alerte-cliquable">
                   <span className="icone-alerte wine"><Icone nom="drapeau" taille={16} /></span>
                   <div>
                     <strong>{signalementsEnAttente.length} signalement{signalementsEnAttente.length > 1 ? 's' : ''} en attente</strong>
@@ -99,7 +99,7 @@ export default function PageTableauDeBord() {
                   </div>
                   <Link to="/backoffice/signalements" aria-label="Voir les signalements"><Icone nom="droite" taille={16} /></Link>
                 </li>
-                <li>
+                <li className="alerte-cliquable">
                   <span className="icone-alerte amber"><Icone nom="utilisateurs" taille={16} /></span>
                   <div>
                     <strong>{comptes.length} compte{comptes.length > 1 ? 's' : ''} à vérifier</strong>
@@ -107,7 +107,7 @@ export default function PageTableauDeBord() {
                   </div>
                   <Link to="/backoffice/partenaires" aria-label="Voir les comptes"><Icone nom="droite" taille={16} /></Link>
                 </li>
-                <li>
+                <li className="alerte-cliquable">
                   <span className="icone-alerte cyan"><Icone nom="zone" taille={16} /></span>
                   <div>
                     <strong>{zones.length} zone{zones.length > 1 ? 's' : ''} d’affichage à attribuer</strong>
@@ -116,7 +116,7 @@ export default function PageTableauDeBord() {
                   <Link to="/backoffice/affiches/attributions" aria-label="Voir les attributions"><Icone nom="droite" taille={16} /></Link>
                 </li>
                 {expirent.length > 0 && (
-                  <li>
+                  <li className="alerte-cliquable">
                     <span className="icone-alerte cyan"><Icone nom="horloge" taille={16} /></span>
                     <div>
                       <strong>Animation bientôt expirée</strong>
@@ -126,7 +126,7 @@ export default function PageTableauDeBord() {
                   </li>
                 )}
                 {reexamens.length > 0 && (
-                  <li>
+                  <li className="alerte-cliquable">
                     <span className="icone-alerte amber"><Icone nom="historique" taille={16} /></span>
                     <div>
                       <strong>{reexamens.length} demande{reexamens.length > 1 ? 's' : ''} de réexamen</strong>

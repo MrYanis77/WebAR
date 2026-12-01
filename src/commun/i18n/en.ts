@@ -35,7 +35,7 @@ const en: Record<CleTexte, string> = {
   'carte.replier': "Collapse the card",
 
   'prox.titre': 'You have arrived!',
-  'prox.texte': '{lieu} is less than {r} m away. The show can begin.',
+  'prox.texte': '{lieu} · less than {r} m away',
   'prox.action': 'Start',
 
   'lieu.emblematique': 'LANDMARK',
@@ -327,6 +327,8 @@ const en: Record<CleTexte, string> = {
   'affiches.surCarte': 'On the map',
   'affiches.voirMonument': 'The show',
   'carte.afficheIci': 'ANIMATED POSTER',
+  'scanner.visezQr': 'Point at a poster’s QR code',
+  'scanner.qrInconnu': 'This QR code is not a Mira poster',
   'scanner.demarrage': 'Opening the camera…',
   'scanner.quitter': 'Close the scanner',
   'scanner.sansCamera': 'Camera unavailable',
@@ -354,6 +356,7 @@ const en: Record<CleTexte, string> = {
   'scanner.lancer': 'Start',
   'scanner.surPlace': 'You’re here',
   'ra.terminer': 'End the show',
+  'ra.terminerCourt': 'End',
   'ra.evenementAssocie': 'RELATED EVENT',
   'ra.continuer': 'Continue to the map',
   'ra.revoir': 'Watch it again',

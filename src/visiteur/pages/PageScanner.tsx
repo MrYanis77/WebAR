@@ -13,6 +13,7 @@ import { NavBas } from '../composants/NavBas'
 import { usePosition } from '../contexte/position'
 import { useCap } from '../hooks/cap'
 import { useCamera } from '../hooks/capteurs'
+import { cheminAffiche, useLecteurQr } from '../hooks/lecteurQr'
 import { demanderCapteursMouvement } from '../ra/boussole'
 import { animationsDuLieu, lieuxVisibles, marquerConsignesVues } from '../utils'
 
@@ -36,9 +37,9 @@ function useRetour() {
 }
 
 /**
- * Onglet « Scanner » : la caméra s'ouvre aussitôt, en plein écran, et repère les spectacles autour du
- * visiteur. Les affiches ne se scannent plus ici : on les scanne dehors, avec l'appareil photo du
- * téléphone (leur QR code ouvre directement l'animation). Les indications sont discrètes et posées dans
+ * Onglet « Scanner » : la caméra s'ouvre aussitôt, en plein écran. Elle lit le QR code d'une affiche
+ * (qui ouvre son animation, comme avec l'appareil photo du téléphone) et repère les spectacles autour du
+ * visiteur. Les indications sont discrètes et posées dans
  * l'image, comme en réalité augmentée : une étiquette flotte dans la direction de chaque spectacle proche
  * (boussole), une flèche au bord de l'écran montre ceux qui sont hors du champ. Sans caméra, la page
  * propose les spectacles à ouvrir directement.
@@ -67,8 +68,21 @@ export default function PageScanner() {
 function ScannerCamera({ onReessayer }: { onReessayer: () => void }) {
   const { t } = useLangue()
   const retour = useRetour()
+  const navigate = useNavigate()
   const { etat: etatCam, flux } = useCamera(true)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  /** QR code lu qui n'est pas celui d'une affiche : message bref, puis la lecture continue. */
+  const [qrInconnu, setQrInconnu] = useState(false)
+  useLecteurQr(video, etatCam === 'active', (texte) => {
+    const chemin = cheminAffiche(texte)
+    if (chemin) navigate(chemin)
+    else setQrInconnu(true)
+  })
+  useEffect(() => {
+    if (!qrInconnu) return
+    const id = window.setTimeout(() => setQrInconnu(false), 3500)
+    return () => window.clearTimeout(id)
+  }, [qrInconnu])
   // La caméra remplit tout l'écran, sans zoom supplémentaire ; le visiteur zoome en pinçant l'écran.
   const [zoom, setZoom] = useState(1)
   const pincement = useRef<{ distance: number; zoom: number } | null>(null)
@@ -114,6 +128,11 @@ function ScannerCamera({ onReessayer }: { onReessayer: () => void }) {
         <i />
         <i />
       </div>
+      {etatCam === 'active' && (
+        <p className={qrInconnu ? 'aide-qr-scan alerte' : 'aide-qr-scan'} role="status">
+          {t(qrInconnu ? 'scanner.qrInconnu' : 'scanner.visezQr')}
+        </p>
+      )}
 
       {etatCam === 'active' ? (
         <SpectaclesAutour />

@@ -34,7 +34,7 @@ const fr = {
   'carte.replier': "Réduire la fiche",
 
   'prox.titre': 'Vous êtes arrivé !',
-  'prox.texte': '{lieu} est à moins de {r} m. Le spectacle peut commencer.',
+  'prox.texte': '{lieu} · à moins de {r} m',
   'prox.action': 'Lancer',
 
   'lieu.emblematique': 'LIEU EMBLÉMATIQUE',
@@ -326,6 +326,8 @@ const fr = {
   'affiches.surCarte': 'Sur la carte',
   'affiches.voirMonument': 'Le spectacle',
   'carte.afficheIci': 'AFFICHE ANIMÉE',
+  'scanner.visezQr': 'Visez le QR code d’une affiche',
+  'scanner.qrInconnu': 'Ce QR code n’est pas celui d’une affiche Mira',
   'scanner.demarrage': 'Ouverture de la caméra…',
   'scanner.quitter': 'Fermer le scanner',
   'scanner.sansCamera': 'Caméra indisponible',
@@ -353,6 +355,7 @@ const fr = {
   'scanner.lancer': 'Lancer',
   'scanner.surPlace': 'Vous y êtes',
   'ra.terminer': 'Terminer le spectacle',
+  'ra.terminerCourt': 'Terminer',
   'ra.evenementAssocie': 'ÉVÉNEMENT ASSOCIÉ',
   'ra.continuer': 'Continuer vers la carte',
   'ra.revoir': 'Revoir l’animation',

@@ -9,7 +9,7 @@ import { limiteSignalements, limiteStatistiques, valider } from '../middlewares/
 import { creerDefi, verifierAltcha } from '../services/altcha.js'
 import { journaliser, VISITEUR_ANONYME } from '../services/journal.js'
 import { notifierAgents, notifierCompte } from '../services/notifications.js'
-import { animationActive, conditionsAffiche, publiable } from '../services/regles.js'
+import { animationActive, animationAfficheDiffusable, conditionsAffiche, publiable } from '../services/regles.js'
 import { chargerProprietaires, serialiserAffiche, serialiserAnimation, serialiserLieu, urlFichier } from '../services/serialiser.js'
 import { cibleImage } from '../traitements/cibleImage.js'
 
@@ -27,12 +27,12 @@ routesPublic.get('/altcha', async (_req, res) => {
 routesPublic.get('/lieux', async (_req, res) => {
   const maintenant = new Date()
   const [lieux, animations, proprio] = await Promise.all([
-    prisma.lieu.findMany({ where: { actif: true }, include: inclusLieu, orderBy: { nom: 'asc' } }),
+    prisma.lieu.findMany({ where: { actif: true, validation: 'VALIDE' }, include: inclusLieu, orderBy: { nom: 'asc' } }),
     prisma.animation.findMany({
       where: {
         type: 'LIEU',
         statut: 'PUBLIEE',
-        lieu: { actif: true },
+        lieu: { actif: true, validation: 'VALIDE' },
         compte: { statut: 'VERIFIE' },
         OR: [{ fin: null }, { fin: { gte: maintenant } }],
       },
@@ -63,16 +63,16 @@ routesPublic.get('/affiches', async (_req, res) => {
       code_qr: true,
       fin: true,
       fichier: { select: { chemin: true, largeur_px: true, hauteur_px: true } },
-      lieu: { select: { id: true, nom: true, nom_court: true, actif: true } },
+      lieu: { select: { id: true, nom: true, nom_court: true, actif: true, validation: true } },
       zone_affichage_affiche_zone_idTozone_affichage: { select: { nom: true, adresse: true, latitude: true, longitude: true } },
-      animation_affiche_animation_affiche_idToanimation: { select: { statut: true, debut: true, fin: true } },
+      animation_affiche_animation_affiche_idToanimation: { select: { statut: true, type: true } },
     },
     orderBy: { fin: 'asc' },
   })
   const diffusees = []
   for (const a of candidates) {
-    // Même règle que l'ouverture par QR code : l'animation de l'affiche doit être diffusée elle aussi.
-    if (!animationActive(a.animation_affiche_animation_affiche_idToanimation, maintenant)) continue
+    // Même règle que l'ouverture par QR code : l'animation de l'affiche doit pouvoir être montrée.
+    if (!animationAfficheDiffusable(a.animation_affiche_animation_affiche_idToanimation)) continue
     const c = await conditionsAffiche(a.id)
     if (!c || !publiable(c)) continue
     const zone = a.zone_affichage_affiche_zone_idTozone_affichage
@@ -83,7 +83,7 @@ routesPublic.get('/affiches', async (_req, res) => {
       fin: versLocal(a.fin),
       image: a.fichier.chemin ? { url: urlFichier(a.fichier.chemin), largeur: a.fichier.largeur_px ?? 0, hauteur: a.fichier.hauteur_px ?? 0 } : null,
       // Le monument n'est cité que s'il est visible sur la carte des visiteurs.
-      lieu: a.lieu.actif ? { id: String(a.lieu.id), nom: a.lieu.nom, nomCourt: a.lieu.nom_court } : null,
+      lieu: a.lieu.actif && a.lieu.validation === 'VALIDE' ? { id: String(a.lieu.id), nom: a.lieu.nom, nomCourt: a.lieu.nom_court } : null,
       emplacement: zone
         ? { nom: zone.nom, adresse: zone.adresse, latitude: zone.latitude === null ? null : Number(zone.latitude), longitude: zone.longitude === null ? null : Number(zone.longitude) }
         : null,
@@ -114,10 +114,11 @@ routesPublic.get('/affiches/:code', async (req, res) => {
     chargerProprietaires(),
   ])
   if (!animAffiche || !lieu) throw new ErreurApi(410, 'Animation indisponible.', { raison: 'EXPIREE' })
-  // L'animation de l'affiche suit sa propre diffusion : suspendue ou retirée par la mairie, elle n'est
-  // plus montrée, même par une affiche publiée (CR-11) ; désactivée ou hors de ses dates non plus.
+  // L'animation suit les dates de l'affiche (et non les siennes) : seule la mairie peut la retirer (CR-11).
+  // Avant, un spectacle réutilisé par l'affiche et terminé sur son lieu rendait le QR code « expiré »
+  // alors que l'affiche était dans ses dates.
   if (animAffiche.statut === 'SUSPENDUE' || animAffiche.statut === 'RETIREE') throw new ErreurApi(410, 'Contenu retiré.', { raison: 'RETIREE' })
-  if (!animationActive(animAffiche, maintenant)) throw new ErreurApi(410, 'Animation expirée ou indisponible.', { raison: 'EXPIREE' })
+  if (!animationAfficheDiffusable(animAffiche)) throw new ErreurApi(410, 'Animation désactivée.', { raison: 'EXPIREE' })
   const [partenaire, cible] = await Promise.all([
     a.compte.role === 'PARTENAIRE' ? prisma.partenaire.findUnique({ where: { compte_id: a.proprietaire_id } }) : null,
     // Cible 8th Wall du visuel : le téléphone reconnaît l'affiche imprimée et y accroche l'animation.

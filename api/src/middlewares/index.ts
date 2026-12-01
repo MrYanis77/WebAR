@@ -137,6 +137,8 @@ export const limiteSignalements = rateLimit({
 export const limiteConnexion = limite(30, 15 * 60 * 1000, 'Trop de tentatives : réessayez dans 15 minutes.')
 export const limiteInscription = limite(10, 60 * 60 * 1000, 'Trop de demandes d’inscription : réessayez plus tard.')
 export const limiteStatistiques = limite(600, 60 * 1000, 'Trop de requêtes.')
+/** Vérifications en direct du formulaire d'inscription (structure, adresse e-mail). */
+export const limiteVerification = limite(120, 15 * 60 * 1000, 'Trop de vérifications : réessayez dans quelques minutes.')
 
 // ---------------------------------------------------------------- validation Zod
 

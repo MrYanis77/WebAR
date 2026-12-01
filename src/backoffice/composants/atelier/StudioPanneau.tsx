@@ -1,10 +1,8 @@
 // Interface des deux ateliers 3D (atelier affiche, atelier spectacle), inspirée de Blender et modulable
 // (retours « Problème.docx », novembre 2026) :
-//  · barre du haut : le nom de l'atelier et les bascules des zones (outils, propriétés) ;
 //  · étagère d'outils verticale sur la vue : Déplacer (G), Tourner (R), Taille (S), comme dans Blender ;
-//  · panneau « Propriétés » à droite, redimensionnable, fait de sections repliables (leur état est gardé) ;
-//  · barre d'état en bas : les raccourcis du moment.
-// N masque ou montre les propriétés, T l'étagère d'outils. Tout reste sur un seul écran : plus de parcours
+//  · panneau « Propriétés » à droite, toujours affiché, redimensionnable, fait de sections repliables.
+// La barre du haut et la barre d'état ont été retirées (audit du 30/11). Tout reste sur un seul écran : plus de parcours
 // en étapes imbriqué dans la création d'affiche (retours précédents : « pas clair », « écran chargé »).
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Icone, type NomIcone } from '../../../commun/Icone'
@@ -30,8 +28,6 @@ const RACCOURCIS: Record<string, Outil> = { g: 'position', r: 'rotation', s: 'ta
 const TOUCHE_OUTIL: Partial<Record<Outil, string>> = { position: 'G', rotation: 'R', taille: 'S' }
 
 interface Disposition {
-  panneau: boolean
-  outils: boolean
   /** Sections repliées du panneau des propriétés, par identifiant. */
   replies: string[]
 }
@@ -55,10 +51,10 @@ function lireLargeur() {
   const v = Number(lireStockage<number>(CLE_LARGEUR, PANNEAU_DEFAUT))
   return v >= PANNEAU_MIN ? v : PANNEAU_DEFAUT
 }
-const DISPOSITION_DEFAUT: Disposition = { panneau: true, outils: true, replies: [] }
+const DISPOSITION_DEFAUT: Disposition = { replies: [] }
 function lireDisposition(): Disposition {
   const d = lireStockage<Partial<Disposition>>(CLE_DISPOSITION, DISPOSITION_DEFAUT)
-  return { ...DISPOSITION_DEFAUT, ...d, replies: Array.isArray(d.replies) ? d.replies : [] }
+  return { replies: Array.isArray(d.replies) ? d.replies : [] }
 }
 
 /** Une touche frappée dans un champ ne déclenche pas de raccourci. */
@@ -76,22 +72,16 @@ export function StudioRedimensionnable({
   compact,
   vue,
   children,
-  atelier,
+  atelier = 'LIEU',
   outils,
-  barre,
-  aideVue,
 }: {
   compact?: boolean
   vue: ReactNode
   children: ReactNode
-  /** Atelier affiche ou atelier spectacle : nommé dans la barre du haut. */
-  atelier: Usage
+  /** Atelier affiche ou atelier spectacle : nommé pour les lecteurs d'écran. */
+  atelier?: Usage
   /** Outils qui ont des poignées dans la vue : étagère verticale et raccourcis G, R, S. */
   outils?: { outil: Outil; onOutil: (o: Outil) => void; desactive?: boolean; chargement?: boolean }
-  /** Contenu ajouté à la barre du haut (choix de l'animation, du modèle…). */
-  barre?: ReactNode
-  /** Rappel des gestes de la vue, dans la barre d'état. */
-  aideVue?: string
 }) {
   const conteneur = useRef<HTMLDivElement>(null)
   const [largeur, setLargeur] = useState(lireLargeur)
@@ -113,32 +103,20 @@ export function StudioRedimensionnable({
       ecrireStockage(CLE_DISPOSITION, n)
       return n
     })
-  const basculer = (cle: 'panneau' | 'outils') => setDisposition((d) => {
-    const n = { ...d, [cle]: !d[cle] }
-    ecrireStockage(CLE_DISPOSITION, n)
-    return n
-  })
-
-  // Raccourcis clavier façon Blender. La fonction lue est toujours la dernière reçue.
+  // Raccourcis clavier façon Blender (G, R, S). La fonction lue est toujours la dernière reçue.
   const outilsRef = useRef(outils)
   outilsRef.current = outils
   useEffect(() => {
     const f = (e: globalThis.KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || saisieEnCours(e)) return
-      const touche = e.key.toLowerCase()
-      if (touche === 'n') basculer('panneau')
-      else if (touche === 't') basculer('outils')
-      else {
-        const o = RACCOURCIS[touche]
-        const courant = outilsRef.current
-        if (!o || !courant || courant.desactive) return
-        courant.onOutil(o)
-      }
+      const o = RACCOURCIS[e.key.toLowerCase()]
+      const courant = outilsRef.current
+      if (!o || !courant || courant.desactive) return
+      courant.onOutil(o)
       e.preventDefault()
     }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const borner = (v: number) => {
@@ -186,43 +164,22 @@ export function StudioRedimensionnable({
     e.preventDefault()
   }
 
-  const panneau = disposition.panneau || !!compact
   const partVue = total ? Math.round(((total - Math.min(largeur, total - VUE_MIN)) / total) * 100) : undefined
   const nom = LIBELLES_ATELIER[atelier]
   return (
     <ContexteReplis.Provider value={{ replies: disposition.replies, basculer: (id) => changerDisposition({ replies: disposition.replies.includes(id) ? disposition.replies.filter((x) => x !== id) : [...disposition.replies, id] }) }}>
       <div
         ref={conteneur}
-        className={`atelier-integre studio studio-blender ${compact ? 'pile' : ''} ${glisse ? 'redimension' : ''} ${panneau ? '' : 'sans-panneau'}`}
+        className={`atelier-integre studio studio-blender sans-barres ${compact ? 'pile' : ''} ${glisse ? 'redimension' : ''}`}
         style={{ '--largeur-panneau': `${largeur}px` } as CSSProperties}
       >
-        <header className="barre-studio">
-          <span className={`nom-atelier ${atelier === 'LIEU' ? 'spectacle' : 'affiche'}`}>
-            <Icone nom={nom.icone} taille={15} /> {nom.atelier}
-          </span>
-          {barre}
-          <span className="espace-barre" />
-          {!compact && (
-            <div className="bascules-studio" role="group" aria-label="Zones de l’atelier">
-              {outils && (
-                <button type="button" aria-pressed={disposition.outils} onClick={() => basculer('outils')} title="Montrer ou masquer la barre d’outils (T)">
-                  <Icone nom="grille" taille={14} /> Outils <kbd>T</kbd>
-                </button>
-              )}
-              <button type="button" aria-pressed={disposition.panneau} onClick={() => basculer('panneau')} title="Montrer ou masquer le panneau des propriétés (N)">
-                <Icone nom="reglages" taille={14} /> Propriétés <kbd>N</kbd>
-              </button>
-            </div>
-          )}
-        </header>
-
+        {/* Plus de barre du haut ni de barre d'état (audit du 30/11) : leurs informations, trop petites,
+            n'apportaient rien, et le panneau des propriétés reste toujours affiché. */}
         <div className="atelier-integre-vue">
           {vue}
-          {outils && (disposition.outils || compact) && <EtagereOutils {...outils} />}
+          {outils && <EtagereOutils {...outils} />}
         </div>
 
-        {panneau && (
-          <>
             <div
               className="poignee-studio"
               role="separator"
@@ -246,35 +203,6 @@ export function StudioRedimensionnable({
               </p>
               {children}
             </aside>
-          </>
-        )}
-
-        {!compact && (
-          <footer className="statut-studio" aria-label="Raccourcis">
-            {outils && (
-              <>
-                <span>
-                  <kbd>G</kbd> Déplacer
-                </span>
-                <span>
-                  <kbd>R</kbd> Tourner
-                </span>
-                <span>
-                  <kbd>S</kbd> Taille
-                </span>
-              </>
-            )}
-            <span>
-              <kbd>N</kbd> Propriétés
-            </span>
-            {outils && (
-              <span>
-                <kbd>T</kbd> Outils
-              </span>
-            )}
-            {aideVue && <span className="aide-statut">{aideVue}</span>}
-          </footer>
-        )}
       </div>
     </ContexteReplis.Provider>
   )
@@ -394,6 +322,9 @@ export function SceneModeles({
           {preparation ? <span className="spinner" /> : <Icone nom="plus" taille={16} />}
           {preparation ? 'Préparation de la scène…' : 'Ajouter un modèle à la scène'}
         </button>
+      )}
+      {fichier && !desactive && !preparation && (
+        <small className="aide-champ">Les modèles ajoutés sont fusionnés en un seul, avec toutes leurs animations, qui jouent ensemble.</small>
       )}
       {probleme && (
         <p className="erreur-acces" role="alert">

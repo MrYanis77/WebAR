@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { Icone } from '../../commun/Icone'
 import { alerteAnimationAffiche, animationActive, nomProprietaire, publiable, reglePublication, supprimerAffiche, useEtat } from '../../commun/store'
 import { AfficheAvecQr, QR_DEFAUT } from '../../commun/AfficheQr'
-import type { Affiche } from '../../commun/types'
+import type { Affiche, Animation } from '../../commun/types'
 import { peutCreer, useSession } from '../session'
 import { BadgeStatut, DialogueSuppression, EnTetePage, formaterDate, Onglets, Recherche, useToast, Vide } from '../ui'
 
@@ -12,6 +12,17 @@ function Miniature({ affiche }: { affiche: Affiche }) {
   const image = affiche.image?.url
   const ratio = affiche.image ? affiche.image.largeur / affiche.image.hauteur : 297 / 420
   return <AfficheAvecQr image={image} ratio={ratio} code={affiche.codeQr} qr={affiche.qr ?? QR_DEFAUT} nom={affiche.nom} className="miniature" />
+}
+
+/** Le problème de l'animation, en quelques mots (pastille de la carte de l'affiche). */
+function resumeProbleme(anim: Animation | undefined, a: Affiche) {
+  if (!anim) return 'Animation absente'
+  if (anim.statut === 'SUSPENDUE') return 'Animation suspendue'
+  if (anim.statut === 'RETIREE') return 'Animation retirée'
+  if (anim.statut !== 'PUBLIEE') return 'Animation désactivée'
+  if (anim.fin && new Date(anim.fin) < new Date(a.fin)) return 'Animation finie trop tôt'
+  if (new Date(anim.debut) > new Date(a.debut)) return 'Animation commence trop tard'
+  return 'Animation à corriger'
 }
 
 export default function PageAffiches() {
@@ -89,9 +100,11 @@ export default function PageAffiches() {
                       <span className={`pill ${publiable(c) ? 'pill-green' : 'pill-amber'}`} title="Conditions de publication">
                         {n}/4 conditions
                       </span>
+                      {/* Le problème est nommé, et le lien ouvre directement l'animation à corriger (studio),
+                          avec l'explication et l'action qui le règle (audit du 01/12). */}
                       {alerte && (
-                        <Link to={`/backoffice/affiches/${a.id}`} state={{ etape: 5 }} className="pill pill-amber" title={alerte}>
-                          Animation à vérifier
+                        <Link to={`/backoffice/affiches/${a.id}`} state={{ etape: 3, probleme: alerte }} className="pill pill-amber" title={`${alerte} Cliquez pour corriger.`}>
+                          <Icone nom="alerte" taille={12} /> {resumeProbleme(anim, a)} · corriger
                         </Link>
                       )}
                     </div>

@@ -27,7 +27,7 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP VIEW IF EXISTS v_signalement_groupe, v_animation_active, v_modele_3d, v_affiche_diffusee, v_affiche_publiable, v_affiche_conditions;
-DROP TABLE IF EXISTS statistique, journal, decision_signalement, decision, signalement, affiche, animation,
+DROP TABLE IF EXISTS notification_masquee, statistique, journal, decision_signalement, decision, signalement, affiche, animation,
   zone_affichage, cible, photo_facade, lieu, fichier_clip, fichier, acceptation_charte, partenaire, session, compte;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -50,6 +50,9 @@ CREATE TABLE compte (
   echecs_connexion    TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Blocage après 5 échecs',
   bloque_jusqua       DATETIME NULL,
   derniere_connexion  DATETIME NULL COMMENT 'Purge des comptes inactifs',
+  jeton_reinit_hash   CHAR(64) NULL COMMENT 'Empreinte SHA-256 du lien « mot de passe oublié »',
+  jeton_reinit_expire DATETIME NULL COMMENT 'Fin de validité du lien (1 h)',
+  notifications_lues_le DATETIME NULL COMMENT 'Dernière ouverture des notifications',
   cree_le             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_compte_email (email),
@@ -155,6 +158,7 @@ CREATE TABLE fichier_clip (
 
 CREATE TABLE lieu (
   id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  proprietaire_id   INT UNSIGNED NULL COMMENT 'Partenaire qui a proposé le spectacle (vide : la Ville)',
   nom               VARCHAR(150) NOT NULL,
   nom_court         VARCHAR(20) NOT NULL COMMENT 'Marqueur de la carte',
   categorie_fr      VARCHAR(80) NOT NULL,
@@ -179,11 +183,15 @@ CREATE TABLE lieu (
   etat_match        VARCHAR(40) NULL COMMENT 'Ex. « 90:00 · Victoire »',
   score_maj_le      DATETIME NULL,
   actif             BOOLEAN NOT NULL DEFAULT TRUE COMMENT 'Visible sur la carte des visiteurs',
+  validation        ENUM('VALIDE','BROUILLON','PROPOSE','REFUSE') NOT NULL DEFAULT 'VALIDE' COMMENT 'Spectacle proposé par un partenaire : validé par un agent',
+  motif_validation  VARCHAR(500) NULL COMMENT 'Motif du refus de la proposition',
   cree_le           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   modifie_le        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY ix_lieu_actif (actif),
+  KEY fk_lieu_proprietaire (proprietaire_id),
   CONSTRAINT fk_lieu_visuel FOREIGN KEY (visuel_id) REFERENCES fichier (id) ON DELETE SET NULL,
+  CONSTRAINT fk_lieu_proprietaire FOREIGN KEY (proprietaire_id) REFERENCES compte (id) ON DELETE SET NULL,
   CONSTRAINT ck_lieu_rayon CHECK (rayon_m BETWEEN 20 AND 500),
   CONSTRAINT ck_lieu_coord CHECK (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)
 ) ENGINE=InnoDB COMMENT='Un nouveau lieu s’ajoute sans modifier le code (BNF-13)';
@@ -404,6 +412,15 @@ CREATE TABLE journal (
   KEY ix_journal_action (action),
   CONSTRAINT fk_journal_auteur FOREIGN KEY (auteur_id) REFERENCES compte (id) ON DELETE SET NULL
 ) ENGINE=InnoDB COMMENT='Traçabilité de toutes les étapes (BNF-17)';
+
+CREATE TABLE notification_masquee (
+  compte_id   INT UNSIGNED NOT NULL,
+  journal_id  BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (compte_id, journal_id),
+  KEY fk_notif_journal (journal_id),
+  CONSTRAINT fk_notif_compte FOREIGN KEY (compte_id) REFERENCES compte (id) ON DELETE CASCADE,
+  CONSTRAINT fk_notif_journal FOREIGN KEY (journal_id) REFERENCES journal (id) ON DELETE CASCADE
+) ENGINE=InnoDB COMMENT='Notifications supprimées par un compte (le journal, lui, est conservé)';
 
 CREATE TABLE statistique (
   id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

@@ -65,6 +65,9 @@ export default function AtelierAffiche({
   const etat = useEtat()
   const session = useSession()
   const fichier = etat.fichiers.find((f) => f.id === animation.modeleId)
+  // Modèle d'un autre compte (spectacle de la mairie repris par l'affiche d'un partenaire) : absent de ses
+  // fichiers, il s'affiche quand même grâce à l'adresse servie avec l'animation (audit du 01/12).
+  const modeleUrl = fichier?.url ?? animation.modeleUrl
   const [outil, setOutil] = useState<Outil>(() => (OUTILS_VUE.includes(outilInitial) ? outilInitial : 'position'))
   const [dimsUnite, setDimsUnite] = useState<THREE.Vector3 | null>(null)
   const { liees, autres } = useAffichesProposees([animation.id || undefined])
@@ -77,7 +80,7 @@ export default function AtelierAffiche({
   // Rotation et rendu sont des réglages du fichier : seul son propriétaire (ou un agent) les modifie.
   const modeleVerrouille = desactive || !fichier || (session.role !== 'AGENT' && fichier.proprietaireId !== session.partenaireId)
   // Réglages grisés tant que le modèle n'est pas chargé dans la vue.
-  const modelePret = !!fichier && !!dimsUnite
+  const modelePret = !!modeleUrl && !!dimsUnite
   const bloque = desactive || !modelePret
   const budget = BUDGETS_3D[animation.type]
   const tropLourd = !!fichier && ((fichier.nbTriangles ?? 0) > budget.triangles || fichier.tailleOctets > budget.poidsMo * 1_000_000)
@@ -88,7 +91,7 @@ export default function AtelierAffiche({
   const distance = Math.hypot(decalage.x, decalage.y, decalage.z)
   const recul = reculMur(reglage.position, geo.hauteurCible)
   const deplacer = (d: Decalage) => majReglage({ ...reglage, decalage: limiterDecalage(d, recul) })
-  const dims = dimsUnite && fichier ? dimsUnite.clone().multiplyScalar(geo.hauteurCible * reglage.taille) : null
+  const dims = dimsUnite && modeleUrl ? dimsUnite.clone().multiplyScalar(geo.hauteurCible * reglage.taille) : null
 
   const axe = (cle: keyof Decalage, libelle: string, positif: string, negatif: string, min: number) => (
     <Curseur libelle={libelle} valeur={decalage[cle]} min={min} max={RAYON_AFFICHE_M} pas={0.01} onChange={(v) => deplacer({ ...decalage, [cle]: v })} affichage={sens(decalage[cle], positif, negatif)} desactive={bloque} />
@@ -98,19 +101,18 @@ export default function AtelierAffiche({
     <StudioRedimensionnable
       compact={compact}
       atelier="AFFICHE"
-      outils={fichier ? { outil, onOutil: setOutil, desactive: bloque, chargement: !modelePret && !desactive } : undefined}
-      aideVue="Glisser : tourner la vue · Molette : zoomer"
+      outils={modeleUrl ? { outil, onOutil: setOutil, desactive: bloque, chargement: !modelePret && !desactive } : undefined}
       vue={
         <VueAffiche3D
           affiche={montree}
           format={geo.format}
           geo={geo}
-          modeleUrl={fichier?.url}
+          modeleUrl={modeleUrl}
           clipIndice={animation.clipIndice}
           lecture={animation.lecture}
           reglages3d={reglages3d}
           reglage={reglage}
-          outil={fichier ? outil : 'rendu'}
+          outil={modeleUrl ? outil : 'rendu'}
           onOutil={setOutil}
           onReglage={majReglage}
           onRotation={(rotation) => !modeleVerrouille && onReglages3d({ ...reglages3d, rotation })}
@@ -134,7 +136,7 @@ export default function AtelierAffiche({
           <SceneModeles animation={animation} onAnimation={onAnimation} desactive={desactive} erreur={erreurModele} dossierPrioritaire={etat.fichiers.find((f) => f.id === montree?.imageId)?.dossier} />
         )}
 
-        {fichier && (
+        {modeleUrl && (
           <>
             <SectionOutil outil={outil}>
               {outil === 'position' && (

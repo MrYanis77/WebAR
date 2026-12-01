@@ -14,7 +14,8 @@ export function NavBas() {
   return (
     <>
       <nav className="nav-bas" aria-label="Navigation principale">
-        <NavLink to="/" end>
+        {/* Appui sur « Explorer » depuis la carte : la fiche du spectacle fermée par sa croix réapparaît. */}
+        <NavLink to="/" end state={{ explorer: Date.now() }}>
           <Icone nom="carte" taille={21} />
           {t('nav.explorer')}
         </NavLink>

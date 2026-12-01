@@ -385,12 +385,9 @@ export function VueRA({
     compterLancement(animation.id, mode === 'affiche' ? 'AFFICHE' : manuel ? 'MANUEL' : 'MONUMENT')
     // Son importé avec l'animation (facultatif), joué en boucle pendant sa durée.
     if (animation.sonUrl) jouerFichier(animation.sonUrl, animation.lecture !== 'UNE_FOIS')
-    // Affiche : c'est le visiteur qui met fin au spectacle (« Terminer le spectacle »), jamais un minuteur.
-    const id = mode === 'affiche' ? 0 : window.setTimeout(() => setPhase('fin'), Math.min(animation.dureeS, 30) * 1000)
-    return () => {
-      window.clearTimeout(id)
-      arreterSon()
-    }
+    // C'est le visiteur qui met fin au spectacle (« Terminer »), jamais un minuteur, pour une affiche comme
+    // pour un monument (audit du 01/12 : « c'est le visiteur qui arrête le spectacle, je ne veux pas de temps »).
+    return () => arreterSon()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, animation.id, animation.dureeS, animation.sonUrl, mode, cycle])
 
@@ -830,24 +827,23 @@ export function VueRA({
                 {affiche && affiche.proprietaireId !== 'ville' && proprietaire && <p className="proprietaire">{t('affiche.parPartenaire', { nom: proprietaire })}</p>}
               </div>
             )}
-            <div className="commandes-affiche">
-              <button type="button" onClick={relancer}>
-                <Icone nom="relancer" taille={20} />
-                <span>{t('ra.relancer')}</span>
+            {/* Panneau réduit (audit du 01/12 : il prenait trop de place sur la caméra) : une seule ligne
+                d'icônes, et « Terminer » à côté. C'est le visiteur qui arrête le spectacle, jamais un minuteur. */}
+            <div className="commandes-affiche compactes">
+              <button type="button" onClick={relancer} aria-label={t('ra.relancer')} title={t('ra.relancer')}>
+                <Icone nom="relancer" taille={19} />
               </button>
-              <button type="button" onClick={() => void prendrePhoto()}>
-                <Icone nom="appareil" taille={20} />
-                <span>{t('ra.photo')}</span>
+              <button type="button" onClick={() => void prendrePhoto()} aria-label={t('ra.photo')} title={t('ra.photo')}>
+                <Icone nom="appareil" taille={19} />
               </button>
-              <button type="button" onClick={signaler}>
-                <Icone nom="drapeau" taille={20} />
-                <span>{t('ra.signaler')}</span>
+              <button type="button" onClick={signaler} aria-label={t('ra.signaler')} title={t('ra.signaler')}>
+                <Icone nom="drapeau" taille={19} />
+              </button>
+              <button type="button" className="btn btn-primaire terminer-spectacle" onClick={terminer} aria-label={t('ra.terminer')}>
+                <Icone nom="check" taille={16} />
+                {t('ra.terminerCourt')}
               </button>
             </div>
-            <button type="button" className="btn btn-primaire btn-bloc" onClick={terminer}>
-              <Icone nom="check" taille={17} />
-              {t('ra.terminer')}
-            </button>
           </section>
         )}
         {feuilles}
@@ -981,6 +977,13 @@ export function VueRA({
           <button type="button" onClick={() => setSousTitres(!sousTitres)} aria-pressed={sousTitres}>
             <Icone nom="sousTitres" taille={22} />
             <small>{t('ra.sousTitres')}</small>
+          </button>
+        )}
+        {/* Plus de minuteur : le spectacle dure tant que le visiteur ne le termine pas. */}
+        {phase === 'detecte' && (
+          <button type="button" className="terminer-ra" onClick={terminer} aria-label={t('ra.terminer')}>
+            <Icone nom="check" taille={22} />
+            <small>{t('ra.terminerCourt')}</small>
           </button>
         )}
       </div>

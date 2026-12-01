@@ -73,7 +73,7 @@ mysql -u root -e "CREATE DATABASE webar CHARACTER SET utf8mb4 COLLATE utf8mb4_un
 mysql -u root webar < database/montbeliard_webar.sql
 ```
 
-Le script crée 17 tables et 6 vues, **sans aucune donnée**, et contient déjà toutes les migrations (aucune autre importation n'est nécessaire). Attention : il supprime d'abord les tables existantes de la base où vous l'importez.
+Le script crée 18 tables et 6 vues, **sans aucune donnée**, et contient déjà toutes les migrations (aucune autre importation n'est nécessaire). Attention : il supprime d'abord les tables existantes de la base où vous l'importez.
 
 ### 2.4 Créer le fichier de configuration `.env`
 
@@ -281,6 +281,7 @@ Si votre base `webar` a été créée avant une évolution, importez dans phpMyA
 | `2026-11-17_reglage_affiche.sql` | Position (devant / au-dessus) et taille sur l'affiche |
 | `2026-11-18_decalage_affiche.sql` | Déplacement du modèle autour de l'affiche (rayon de 3 m) |
 | `2026-11-21_dossiers_fichiers.sql` | Dossiers de la bibliothèque de fichiers (affiche + modèle 3D + son) |
+| `2026-12-01_comptes_notifications_propositions.sql` | Mot de passe oublié, notifications lues/supprimées, spectacles proposés par les partenaires |
 
 Le script `database/montbeliard_webar.sql` contient déjà toutes ces migrations : après une installation neuve, aucune n'est à importer.
 
@@ -298,36 +299,68 @@ Les tests de l'API recréent une base séparée, `webar_test`, à chaque lanceme
 
 > **Attention** : ce script ne doit contenir ni `DROP DATABASE`, ni `CREATE DATABASE`, ni `USE`. Sinon, les tests effaceraient votre base de travail `webar`.
 
-### Mise en ligne
+### Mise en ligne (VPS Ubuntu, ex. Hostinger KVM)
 
-`npm run build` produit le site dans `dist/`. En production (`NODE_ENV=production`), `npm start` lance l'API, qui sert aussi le site : un seul serveur Node.js (VPS) avec MariaDB, derrière HTTPS.
+En production, **un seul programme Node.js** fait tout : l'API, le site compilé (`dist/`) et les fichiers
+importés (`uploads/`). La base MariaDB est installée **sur le même serveur** et n'écoute que sur `127.0.0.1` :
+seule l'API s'y connecte. Nginx reçoit les visiteurs (ports 80/443) et relaie tout vers Node.js.
 
-`vercel.json` ne déploie que le site sans l'API : seul, il ne peut rien afficher.
+> Copier seulement `dist/` sur le serveur ne suffit pas : sans l'API, `/api/...` renvoie `index.html` et le
+> site n'a aucune donnée. `vercel.json` a la même limite.
 
-**Nginx devant Node.js** (VPS Ubuntu) : nginx ne doit pas servir `dist/` seul. Sinon, `/api/...` et
-`/uploads/...` renvoient la page `index.html` au lieu des données, et le site n'a rien à afficher. Il relaie
-tout vers l'API (qui sert aussi le site) :
+**1. Installer** (une fois, connecté en SSH : `ssh root@<IP-du-serveur>`) :
 
-```nginx
-server {
-    server_name mira-ar.tech;
-    client_max_body_size 110m;            # modèles 3D jusqu'à 100 Mo
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 300s;          # optimisation des modèles 3D
-    }
-    # listen 443 ssl ; certificats : ceux de Certbot
-}
+```bash
+git clone https://github.com/MrYanis77/WebAR.git /var/www/mira
+cd /var/www/mira
+sudo bash deploiement/installer-serveur.sh mira-ar.tech
 ```
 
-Sur le serveur : `.env` avec `NODE_ENV=production`, `DATABASE_URL`, `DOMAINE_APPLICATION=https://mira-ar.tech`,
-`SESSION_SECRET` et `CSRF_SECRET` (longues chaînes aléatoires),
-puis `npm ci`, `npm run build` et `npm start`, lancé en service (systemd ou pm2) pour redémarrer tout seul.
-Vérification : `https://mira-ar.tech/api/v1/public/lieux` doit renvoyer du JSON.
+Le script `deploiement/installer-serveur.sh` installe MariaDB, Node.js 24 et Nginx, crée la base `webar` et
+un utilisateur MariaDB dédié (mot de passe aléatoire), écrit le `.env` de production (secrets générés),
+importe le schéma, compile le site, crée le service `mira` (redémarrage automatique) et configure Nginx.
+Remplacez `mira-ar.tech` par votre domaine (ou l'adresse IP du serveur pour un premier essai).
+
+**2. HTTPS** (obligatoire : sans lui, la caméra est refusée par les téléphones et la connexion au
+back-office échoue, ses cookies étant réservés au HTTPS). Le domaine doit d'abord pointer vers l'IP du serveur
+(enregistrement DNS de type A), puis :
+
+```bash
+apt-get install -y certbot python3-certbot-nginx
+certbot --nginx -d mira-ar.tech --redirect
+```
+
+**3. Premier compte agent** :
+
+```bash
+cd /var/www/mira && sudo -u mira npm run creer-agent -- --email prenom.nom@montbeliard.fr --nom "Prénom Nom"
+```
+
+**Reprendre les données du PC** (facultatif : affiches, spectacles, comptes déjà créés avec XAMPP). Sur le PC :
+
+```powershell
+C:\xampp\mysql\bin\mysqldump.exe -u root --default-character-set=utf8mb4 --routines webar > webar-export.sql
+scp webar-export.sql root@<IP-du-serveur>:/tmp/
+scp -r uploads root@<IP-du-serveur>:/var/www/mira/
+```
+
+Puis sur le serveur (remplace le contenu de la base du serveur) :
+
+```bash
+mariadb webar < /tmp/webar-export.sql && rm /tmp/webar-export.sql
+chown -R mira:mira /var/www/mira/uploads && systemctl restart mira
+```
+
+**Mettre à jour** après un `git push` : `sudo bash deploiement/mettre-a-jour.sh` (la base et `uploads/` ne
+sont pas touchés ; une migration de `database/migrations/` s'importe à part avec `mariadb webar < fichier.sql`).
+
+**Consulter la base depuis le PC** (HeidiSQL, DBeaver…) sans ouvrir le port 3306 : un tunnel SSH,
+`ssh -L 3307:127.0.0.1:3306 root@<IP-du-serveur>`, puis connexion à `127.0.0.1:3307` avec l'utilisateur
+`webar` et le mot de passe de `DATABASE_URL` (fichier `/var/www/mira/.env`).
+
+**En cas de problème** : `journalctl -u mira -n 50 --no-pager` (journal de l'API),
+`systemctl status mariadb`, `nginx -t`. Vérification : `https://mira-ar.tech/api/v1/public/lieux` doit
+renvoyer du JSON.
 
 ---
 

@@ -1,23 +1,24 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { RAYON_PAR_DEFAUT_M } from '../../commun/constantes'
+import { CATEGORIES_LIEU, RAYON_PAR_DEFAUT_M } from '../../commun/constantes'
 import { Icone } from '../../commun/Icone'
 import { messageErreur } from '../../commun/api'
-import { attendreControle, enregistrerAnimation, enregistrerLieu, importerFichier, supprimerLieu, useEtat } from '../../commun/store'
+import { attendreControle, enregistrerAnimation, enregistrerLieu, importerFichier, nomProprietaire, proposerLieu, supprimerLieu, useEtat, validerLieu } from '../../commun/store'
 import type { Animation, Lieu, Texte3 } from '../../commun/types'
 import { ChoixPosition } from '../composants/ChoixPosition'
 import { SonEtDuree, useReglagesModele } from '../composants/atelier/OutilsAtelier'
 import { proprietaireDe, useSession } from '../session'
-import { BadgeStatut, DialogueSuppression, maintenantLocal, Onglets, toastApresNavigation, useToast } from '../ui'
+import { DialogueMotif, DialogueSuppression, maintenantLocal, Onglets, SectionRecap, toastApresNavigation, useToast } from '../ui'
+import { badgeValidation } from './PageLieux'
 
 const AtelierMonument = lazy(() => import('../composants/atelier/AtelierMonument'))
 
 const ETAPES = [
-  { titre: 'Lieu', aide: 'Nom, adresse, présentation', intro: 'Le lieu du spectacle : ce que le visiteur lit sur la carte et sur la fiche. Le français est obligatoire ; l’anglais et l’allemand sont conseillés.' },
-  { titre: 'Position GPS', aide: 'Point et rayon', intro: 'Cherchez l’adresse ou cliquez sur la carte, au centre du lieu. Réglez ensuite le rayon : c’est la zone où le visiteur pourra voir le spectacle.' },
-  { titre: 'Animation 3D', aide: 'Atelier spectacle', intro: 'Dans l’atelier spectacle : choisissez le modèle spectacle, placez-le sur la carte avec les outils Déplacer, Tourner et Taille (G, R, S), puis ajoutez un son si besoin dans le panneau des propriétés.' },
-  // Fin de la création : un formulaire qui récapitule tout le spectacle, modifiable sur place (retours).
-  { titre: 'Récapitulatif', aide: 'Vérifier, modifier, publier', intro: 'Tout votre spectacle en un coup d’œil, modifiable ici. Publiez-le pour le montrer sur la carte des visiteurs et activer son animation.' },
+  { titre: 'Lieu', intro: 'Le lieu du spectacle : ce que le visiteur lit sur la carte et sur la fiche.' },
+  { titre: 'Position GPS', intro: 'Cherchez l’adresse ou cliquez sur la carte, au centre du lieu. Réglez ensuite le rayon : c’est la zone où le visiteur pourra voir le spectacle.' },
+  { titre: 'Animation 3D', intro: 'Choisissez le modèle 3D du spectacle et placez-le sur la carte, puis ajoutez un son si besoin.' },
+  // Fin de la création : un formulaire qui récapitule le spectacle, modifiable sur place (retours).
+  { titre: 'Récapitulatif', intro: 'Vérifiez votre spectacle et ses dates, puis publiez-le pour le montrer sur la carte des visiteurs.' },
 ]
 
 const versLocal = (iso?: string) => (iso ? iso.slice(0, 16) : '')
@@ -47,10 +48,15 @@ function EditeurMonument({ id }: { id?: string }) {
   const location = useLocation()
   const toast = useToast()
   const existant = etat.lieux.find((x) => x.id === id)
-  const demande = location.state as { etape?: number; animationId?: string } | null
+  const demande = location.state as { etape?: number; animationId?: string; creation?: boolean } | null
   const etapeDemandee = demande?.etape
   // Spectacle existant (« Modifier ») : il s'ouvre sur son récapitulatif, modifiable ; nouveau : étape 1.
   const [etape, setEtape] = useState(etapeDemandee ?? (existant ? ETAPES.length : 1))
+  // Création : les étapes guident pas à pas. Modification (« Modifier ») : un récapitulatif complet, dont
+  // chaque section ouvre sa page (fiche, position GPS, studio 3D) ; aucune frise d'étapes (audit du 01/12).
+  const [creation] = useState(() => !existant || !!demande?.creation)
+  const agent = session.role === 'AGENT'
+  const [refus, setRefus] = useState(false)
   const [l, setL] = useState<Lieu>(() => existant ?? lieuVide())
   const [langue, setLangue] = useState<keyof Texte3>('fr')
   const [tente, setTente] = useState(false)
@@ -135,7 +141,8 @@ function EditeurMonument({ id }: { id?: string }) {
   async function enregistrerAnim(lieuId: string, publier = false) {
     if (!avecAnimation || verrou || (!animModifiee && !publier)) return
     if (fichierModele) await modele.enregistrer()
-    const envoyee: Animation = { ...anim, lieuId, titre: anim.titre.trim() || `Spectacle — ${l.nomCourt || l.nom}` }
+    // Le titre de l'animation est le nom du spectacle (plus de second titre à saisir : audit du 30/11).
+    const envoyee: Animation = { ...anim, lieuId, titre: (l.nom.trim() || l.nomCourt.trim()).slice(0, 120) }
     const r = await enregistrerAnimation(envoyee, publier)
     const suivante = { ...envoyee, id: r.id, statut: r.statut }
     animEnregistree.current = JSON.stringify(suivante)
@@ -167,7 +174,7 @@ function EditeurMonument({ id }: { id?: string }) {
     const ok = await executer(async () => {
       const r = await enregistrerMonument()
       if (etape === 3) await enregistrerAnim(r.id)
-      if (!l.id) navigate(`/backoffice/lieux/${r.id}`, { replace: true, state: { etape: 3 } })
+      if (!l.id) navigate(`/backoffice/lieux/${r.id}`, { replace: true, state: { etape: 3, creation: true } })
     })
     if (ok && l.id) setEtape(Math.min(ETAPES.length, etape + 1))
   }
@@ -204,17 +211,43 @@ function EditeurMonument({ id }: { id?: string }) {
     }
   }
 
-  /** Publication : le spectacle devient visible sur la carte et son animation est activée. */
+  /**
+   * Publication (agent) : le spectacle devient visible sur la carte et son animation est activée.
+   * Partenaire : le spectacle est enregistré puis proposé à la mairie, qui le valide.
+   */
   async function publier() {
     if (!verifier()) return
     const ok = await executer(async () => {
-      const r = await enregistrerMonument({ actif: true })
-      await enregistrerAnim(r.id, anim.statut !== 'PUBLIEE')
+      const r = await enregistrerMonument(agent ? { actif: true } : {})
+      await enregistrerAnim(r.id, agent && anim.statut !== 'PUBLIEE')
+      if (!agent) await proposerLieu(r.id)
     })
     if (ok) {
-      toastApresNavigation(`« ${l.nomCourt || l.nom} » visible sur la carte${avecAnimation ? ', animation active' : ''}`)
+      toastApresNavigation(agent ? `« ${l.nomCourt || l.nom} » visible sur la carte${avecAnimation ? ', animation active' : ''}` : `« ${l.nomCourt || l.nom} » proposé à la mairie : vous serez prévenu de sa décision par mail`)
       navigate('/backoffice/lieux')
     }
+  }
+
+  /** Agent : validation ou refus d'un spectacle proposé par un partenaire. */
+  async function decider(decision: 'VALIDE' | 'REFUSE', motif?: string) {
+    const ok = await executer(async () => {
+      const r = await validerLieu(l.id, decision, motif)
+      setL((x) => ({ ...x, validation: r.validation, actif: r.actif, motifValidation: r.motifValidation }))
+    })
+    if (ok) {
+      toastApresNavigation(decision === 'VALIDE' ? `« ${l.nomCourt || l.nom} » validé : visible sur la carte` : `« ${l.nomCourt || l.nom} » refusé — partenaire prévenu`)
+      navigate('/backoffice/lieux')
+    }
+  }
+
+  /** Page d'une section (modification) validée : retour au récapitulatif, sans rien enregistrer encore. */
+  function revenirAuRecap() {
+    setTente(true)
+    if (etape === 1 && !ficheComplete) return setErreur('Complétez les champs signalés : nom, nom court, adresse, catégorie et présentation en français.')
+    if (etape === 3 && !animValide) return
+    setTente(false)
+    setErreur(null)
+    setEtape(ETAPES.length)
   }
 
   function choisirAnimation(animationId: string) {
@@ -240,10 +273,9 @@ function EditeurMonument({ id }: { id?: string }) {
             <Icone nom="gauche" taille={14} /> Tous les spectacles
           </Link>
           <h1>{existant ? existant.nom : 'Nouveau spectacle'}</h1>
-          <p>Un spectacle place une animation 3D sur un lieu de la ville : le visiteur la voit en réalité augmentée dans son rayon.</p>
         </div>
         <div className="bo-entete-actions">
-          {l.id && <BadgeStatut statut={l.actif ? 'PUBLIEE' : 'BROUILLON'} libelle={l.actif ? 'Sur la carte' : 'Masqué'} />}
+          {l.id && badgeValidation(l)}
           {l.id && (
             <button type="button" className="btn btn-texte-danger" onClick={() => setSuppression(true)}>
               <Icone nom="poubelle" taille={15} /> Supprimer
@@ -256,25 +288,77 @@ function EditeurMonument({ id }: { id?: string }) {
       </header>
       <div className={`editeur-affiche ${pleineLargeur ? 'pleine-largeur' : ''}`}>
         <div className="editeur-formulaire">
-          <ol className="etapes-editeur">
-            {ETAPES.map((e, i) => (
-              <li key={e.titre} className={etape === i + 1 ? 'actif' : etape > i + 1 ? 'fait' : ''}>
-                <button type="button" onClick={() => (l.id || i + 1 < etape ? setEtape(i + 1) : undefined)} aria-current={etape === i + 1 ? 'step' : undefined}>
-                  <span>{etape > i + 1 ? <Icone nom="check" taille={13} /> : i + 1}</span>
-                  <strong>{e.titre}</strong>
-                  <small>{e.aide}</small>
-                </button>
-              </li>
-            ))}
-          </ol>
+          {/* Les étapes ne guident que la création ; en modification, le récapitulatif mène à chaque page. */}
+          {creation && (
+            <ol className="etapes-editeur">
+              {ETAPES.map((e, i) => (
+                <li key={e.titre} className={etape === i + 1 ? 'actif' : etape > i + 1 ? 'fait' : ''}>
+                  <button type="button" onClick={() => (l.id || i + 1 < etape ? setEtape(i + 1) : undefined)} aria-current={etape === i + 1 ? 'step' : undefined}>
+                    <span>{etape > i + 1 ? <Icone nom="check" taille={13} /> : i + 1}</span>
+                    <strong>{e.titre}</strong>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {/* Spectacle d'un partenaire : où en est sa validation par la mairie. */}
+          {l.id && l.proprietaireId && l.validation !== 'VALIDE' && (
+            <div className={`bandeau-validation ${l.validation === 'PROPOSE' ? 'propose' : l.validation === 'REFUSE' ? 'refuse' : ''}`}>
+              <Icone nom={l.validation === 'REFUSE' ? 'alerte' : 'info'} taille={18} />
+              <div>
+                <strong>
+                  {l.validation === 'PROPOSE'
+                    ? agent
+                      ? `Spectacle proposé par ${nomProprietaire(etat, l.proprietaireId)} : à valider`
+                      : 'Proposé à la mairie : en attente de validation'
+                    : l.validation === 'REFUSE'
+                      ? 'Refusé par la mairie'
+                      : agent
+                        ? `Brouillon de ${nomProprietaire(etat, l.proprietaireId)} (pas encore proposé)`
+                        : 'Brouillon : pas encore proposé à la mairie'}
+                </strong>
+                <small>
+                  {l.validation === 'REFUSE' && l.motifValidation
+                    ? `Motif : ${l.motifValidation}. Corrigez puis proposez de nouveau.`
+                    : agent
+                      ? 'Vérifiez la fiche, la position et l’animation, puis validez : le spectacle apparaîtra sur la carte.'
+                      : 'Il reste invisible des visiteurs tant que la mairie ne l’a pas validé. Une modification le renvoie en vérification.'}
+                </small>
+              </div>
+              {agent && l.validation === 'PROPOSE' && (
+                <span className="actions-ligne">
+                  <button type="button" className="btn btn-primaire petit" onClick={() => void decider('VALIDE')} disabled={!!envoi}>
+                    <Icone nom="check" taille={13} /> Valider
+                  </button>
+                  <button type="button" className="btn btn-fantome petit" onClick={() => setRefus(true)} disabled={!!envoi}>
+                    Refuser
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
 
           <section className="section-editeur">
             <div className="tete-etape">
-              <span className="eyebrow">
-                Étape {etape} sur {ETAPES.length}
-              </span>
+              {creation ? (
+                <span className="eyebrow">
+                  Étape {etape} sur {ETAPES.length}
+                </span>
+              ) : (
+                etape < ETAPES.length && (
+                  <button type="button" className="btn btn-texte petit retour-recap" onClick={revenirAuRecap}>
+                    <Icone nom="gauche" taille={14} /> Retour au récapitulatif
+                  </button>
+                )
+              )}
               <h2>{etape === 1 ? 'Le lieu du spectacle' : etape === 2 ? 'Position GPS du spectacle' : etape === 3 ? 'Animation 3D — atelier spectacle' : 'Récapitulatif du spectacle'}</h2>
               <p className="intro-etape">{infoEtape.intro}</p>
+              {etape === 3 && (
+                <p className="indication-rotation">
+                  <Icone nom="pivoter" taille={15} /> Pour faire pivoter la vue de la carte : <kbd>clic droit</kbd> + glisser.
+                </p>
+              )}
             </div>
             {erreur && (
               <p className="erreur-acces" role="alert">
@@ -308,23 +392,26 @@ function EditeurMonument({ id }: { id?: string }) {
                     Accès libre (indiqué sur la fiche)
                   </label>
                 </div>
-                <fieldset className={`bloc-etape transcriptions ${tente && (!l.description.fr.trim() || !l.categorie.fr.trim()) ? 'erreur' : ''}`}>
-                  <legend>Présentation (français obligatoire)</legend>
+                <div className="bloc-etape">
+                  <ChoixCategorie valeur={l.categorie} onChange={(categorie) => maj({ categorie })} erreur={tente && !l.categorie.fr.trim()} />
+                </div>
+                <fieldset className={`bloc-etape transcriptions ${tente && !l.description.fr.trim() ? 'erreur' : ''}`}>
+                  <legend>Présentation</legend>
+                  {/* Les trois onglets étaient mal compris (« à quoi servent les deux autres ? ») : leur rôle est dit. */}
+                  <p className="aide-champ">
+                    Le français est obligatoire. L’anglais et l’allemand sont facultatifs : ils s’affichent aux visiteurs dont le téléphone est réglé dans cette langue (sinon, ils lisent le français).
+                  </p>
                   <Onglets
                     valeur={langue}
                     onChange={setLangue}
                     options={[
-                      { id: 'fr', libelle: `Français${l.description.fr ? ' ✓' : ''}` },
-                      { id: 'en', libelle: `English${l.description.en ? ' ✓' : ''}` },
-                      { id: 'de', libelle: `Deutsch${l.description.de ? ' ✓' : ''}` },
+                      { id: 'fr', libelle: `Français (obligatoire)${l.description.fr ? ' ✓' : ''}` },
+                      { id: 'en', libelle: `English (facultatif)${l.description.en ? ' ✓' : ''}` },
+                      { id: 'de', libelle: `Deutsch (facultatif)${l.description.de ? ' ✓' : ''}` },
                     ]}
                   />
                   <label className="champ">
-                    <span className="etiquette">Catégorie</span>
-                    <input value={l.categorie[langue]} onChange={(e) => maj({ categorie: { ...l.categorie, [langue]: e.target.value } })} placeholder="Patrimoine & histoire" />
-                  </label>
-                  <label className="champ">
-                    <span className="etiquette">Présentation historique</span>
+                    <span className="etiquette">Présentation du lieu {langue !== 'fr' && <small>Traduction</small>}</span>
                     <textarea rows={5} value={l.description[langue]} onChange={(e) => maj({ description: { ...l.description, [langue]: e.target.value } })} />
                   </label>
                 </fieldset>
@@ -389,16 +476,28 @@ function EditeurMonument({ id }: { id?: string }) {
                       lieu={l}
                       desactive={verrou}
                       erreurModele={tente && erreursAnim.modele}
-                      son={<SonEtDuree animation={anim} onChange={majAnim} desactive={verrou} tente={tente} />}
+                      son={
+                        <>
+                          <SonEtDuree animation={anim} onChange={majAnim} desactive={verrou} tente={tente} />
+                          <label className="champ">
+                            <span className="etiquette">Lancement</span>
+                            <select value={anim.declencheur} onChange={(e) => majAnim({ declencheur: e.target.value as Animation['declencheur'] })} disabled={verrou}>
+                              <option value="MONUMENT">Automatique dès que le visiteur arrive dans le rayon</option>
+                              <option value="MANUEL">Le visiteur appuie sur « Lancer » dans le rayon</option>
+                            </select>
+                          </label>
+                        </>
+                      }
                       entete={
+                        (animations.length > 1 || verrou) && (
                         <div className="choix-animation">
-                          {animations.length > 0 && (
+                          {animations.length > 1 && (
                             <label className="champ">
                               <span className="etiquette">Animation du spectacle</span>
                               <select value={anim.id} onChange={(e) => choisirAnimation(e.target.value)}>
                                 {animations.map((x) => (
                                   <option key={x.id} value={x.id}>
-                                    {x.titre}
+                                    {x.titre} · du {new Date(x.debut).toLocaleDateString('fr-FR')}
                                     {x.statut === 'PUBLIEE' ? '' : x.statut === 'BROUILLON' ? ' (brouillon)' : ' (suspendue)'}
                                   </option>
                                 ))}
@@ -406,18 +505,13 @@ function EditeurMonument({ id }: { id?: string }) {
                               </select>
                             </label>
                           )}
-                          <label className="champ">
-                            <span className="etiquette">
-                              Titre de l’animation <small>Facultatif</small>
-                            </span>
-                            <input value={anim.titre} onChange={(e) => majAnim({ titre: e.target.value })} maxLength={120} placeholder={`Spectacle — ${l.nomCourt || l.nom || 'lieu'}`} disabled={verrou} />
-                          </label>
                           {verrou && (
                             <p className="note-partage">
                               <Icone nom="cadenas" taille={14} /> Animation {anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'} par la modération.
                             </p>
                           )}
                         </div>
+                        )
                       }
                     />
                   </Suspense>
@@ -438,8 +532,52 @@ function EditeurMonument({ id }: { id?: string }) {
 
             {etape === 4 && (
               <>
-                {/* Formulaire récapitulatif : tout le spectacle, modifiable sur place. La position sur la
-                    carte et l'atelier spectacle renvoient à leur étape. */}
+                {/* Récapitulatif complet : chaque partie du spectacle, résumée, avec le bouton qui ouvre sa page
+                    (fiche et traductions, position GPS, studio 3D). Les champs courants restent modifiables dessous. */}
+                <div className="recap-sections">
+                  <SectionRecap
+                    icone="pin"
+                    titre="Fiche du lieu"
+                    lignes={[
+                      ['Nom', l.nom || '—'],
+                      ['Catégorie', l.categorie.fr || '—'],
+                      ['Adresse', l.adresse || '—'],
+                      ['Langues', `${langues}/3`],
+                      ['Photo', l.image ? 'oui' : 'aucune'],
+                    ]}
+                    alerte={!ficheComplete ? 'Fiche incomplète' : langues < 3 ? 'Traductions anglaise et allemande conseillées' : undefined}
+                    bouton="Modifier la fiche"
+                    onOuvrir={() => setEtape(1)}
+                  />
+                  <SectionRecap
+                    icone="carte"
+                    titre="Position GPS et rayon"
+                    lignes={[
+                      ['Point', `${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)}`],
+                      ['Rayon', `${l.rayonM} m`],
+                    ]}
+                    bouton="Modifier la position"
+                    onOuvrir={() => setEtape(2)}
+                  />
+                  <SectionRecap
+                    icone="cube"
+                    titre="Animation 3D (studio)"
+                    lignes={
+                      avecAnimation
+                        ? [
+                            ['Modèle', fichierModele?.nomOriginal ?? (anim.modeleId ? 'modèle choisi' : '—')],
+                            ['Animations', (fichierModele?.clips?.length ?? 0) > 1 ? (anim.clipIndice === undefined ? 'toutes fusionnées' : 'une seule') : (fichierModele?.clips?.length ?? 0) === 1 ? '1' : 'aucune'],
+                            ['Son', anim.sonId ? (etat.fichiers.find((x) => x.id === anim.sonId)?.nomOriginal ?? 'oui') : 'aucun'],
+                            ['Durée', `${anim.dureeS} s`],
+                            ['Lancement', anim.declencheur === 'MANUEL' ? 'par le visiteur' : 'automatique'],
+                          ]
+                        : [['Animation', 'aucune']]
+                    }
+                    alerte={avecAnimation && !!anim.sonId && !anim.transcription.fr.trim() ? 'Transcription française du son manquante' : !avecAnimation ? 'Ajoutez un modèle 3D pour animer le spectacle' : undefined}
+                    bouton={avecAnimation ? 'Ouvrir le studio 3D' : 'Ajouter une animation 3D'}
+                    onOuvrir={() => setEtape(3)}
+                  />
+                </div>
                 <div className="recap-formulaire">
                   <fieldset className={`bloc-recap ${tente && !ficheComplete ? 'erreur' : ''}`}>
                     <legend>
@@ -480,12 +618,7 @@ function EditeurMonument({ id }: { id?: string }) {
                         <span className="etiquette">Adresse</span>
                         <input value={l.adresse} onChange={(e) => maj({ adresse: e.target.value })} />
                       </label>
-                      <label className={`champ ${tente && !l.categorie.fr.trim() ? 'erreur' : ''}`}>
-                        <span className="etiquette">
-                          Catégorie <small>Filtre de l’agenda</small>
-                        </span>
-                        <input value={l.categorie.fr} onChange={(e) => maj({ categorie: { ...l.categorie, fr: e.target.value } })} placeholder="Patrimoine & histoire" />
-                      </label>
+                      <ChoixCategorie valeur={l.categorie} onChange={(categorie) => maj({ categorie })} erreur={tente && !l.categorie.fr.trim()} />
                       <label className="case case-recap">
                         <input type="checkbox" checked={l.accesLibre} onChange={(e) => maj({ accesLibre: e.target.checked })} />
                         Accès libre
@@ -503,105 +636,35 @@ function EditeurMonument({ id }: { id?: string }) {
                     </p>
                   </fieldset>
 
-                  <fieldset className="bloc-recap">
+                  <fieldset className={`bloc-recap ${tente && erreursAnim.dates ? 'erreur' : ''}`}>
                     <legend>
-                      <Icone nom="zone" taille={16} /> Position et rayon
-                    </legend>
-                    <div className="ligne-recap">
-                      <div>
-                        <strong>
-                          {l.latitude.toFixed(6)}, {l.longitude.toFixed(6)}
-                        </strong>
-                        <small>Point du lieu, au centre du rayon.</small>
-                      </div>
-                      <button type="button" className="btn btn-fantome petit" onClick={() => setEtape(2)}>
-                        <Icone nom="carte" taille={13} /> Modifier sur la carte
-                      </button>
-                    </div>
-                    <label className="champ">
-                      <span className="etiquette">
-                        Rayon de proximité <small>{l.rayonM} m</small>
-                      </span>
-                      <input type="range" min={20} max={300} step={5} value={l.rayonM} onChange={(e) => maj({ rayonM: Number(e.target.value) })} />
-                      <span className="aide">Message « Vous êtes arrivé » et lancement de l’animation dans ce rayon.</span>
-                    </label>
-                  </fieldset>
-
-                  <fieldset className="bloc-recap">
-                    <legend>
-                      <Icone nom="cube" taille={16} /> Animation 3D
+                      <Icone nom="calendrier" taille={16} /> Dates du spectacle
                     </legend>
                     {avecAnimation ? (
-                      <>
+                      <div className="grille-champs">
                         <label className="champ">
                           <span className="etiquette">
-                            Titre du spectacle <small>Affiché dans l’agenda</small>
+                            Date et heure de sortie
+                            <button type="button" className="lien-champ" onClick={() => majAnim({ debut: maintenantLocal() })} disabled={verrou}>
+                              Maintenant
+                            </button>
                           </span>
-                          <input value={anim.titre} onChange={(e) => majAnim({ titre: e.target.value })} maxLength={120} placeholder={`Spectacle — ${l.nomCourt || l.nom || 'lieu'}`} disabled={verrou} />
+                          {/* Un champ incomplet (date sans heure) donne une valeur vide : la date précédente est gardée. */}
+                          <input type="datetime-local" value={versLocal(anim.debut)} onChange={(e) => e.target.value && majAnim({ debut: `${e.target.value}:00` })} disabled={verrou} />
+                          <span className="aide">
+                            {new Date(anim.debut) <= new Date()
+                              ? 'Diffusé dès la publication.'
+                              : `Programmé : visible à partir du ${new Date(anim.debut).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`}
+                          </span>
                         </label>
-                        <dl className="resume-recap">
-                          <div>
-                            <dt>Modèle</dt>
-                            <dd>{fichierModele?.nomOriginal ?? 'Aucun modèle'}</dd>
-                          </div>
-                          <div>
-                            <dt>Son</dt>
-                            <dd>{etat.fichiers.find((f) => f.id === anim.sonId)?.nomOriginal ?? 'Sans son'}</dd>
-                          </div>
-                          <div>
-                            <dt>Placement</dt>
-                            <dd>{anim.placement ? `${anim.placement.tailleM} m, socle à ${anim.placement.hauteurM} m` : 'Point du lieu, taille par défaut'}</dd>
-                          </div>
-                          <div>
-                            <dt>Statut</dt>
-                            <dd>
-                              {anim.statut === 'PUBLIEE' ? (
-                                <span className="pill pill-green">Active</span>
-                              ) : anim.statut === 'BROUILLON' ? (
-                                <span className="pill pill-amber">Activée à la publication</span>
-                              ) : (
-                                <span className="pill pill-wine">{anim.statut === 'SUSPENDUE' ? 'Suspendue par la mairie' : 'Retirée'}</span>
-                              )}
-                            </dd>
-                          </div>
-                        </dl>
-                        <div className="grille-champs">
-                          <label className="champ pleine">
-                            <span className="etiquette">Lancement</span>
-                            <select value={anim.declencheur} onChange={(e) => majAnim({ declencheur: e.target.value as Animation['declencheur'] })} disabled={verrou}>
-                              <option value="MONUMENT">Automatique dès que le visiteur arrive dans le rayon</option>
-                              <option value="MANUEL">Le visiteur appuie sur « Lancer » dans le rayon</option>
-                            </select>
-                          </label>
-                          <label className="champ">
-                            <span className="etiquette">
-                              Date et heure de sortie
-                              <button type="button" className="lien-champ" onClick={() => majAnim({ debut: maintenantLocal() })} disabled={verrou}>
-                                Maintenant
-                              </button>
-                            </span>
-                            {/* Un champ incomplet (date sans heure) donne une valeur vide : la date précédente est gardée. */}
-                            <input type="datetime-local" value={versLocal(anim.debut)} onChange={(e) => e.target.value && majAnim({ debut: `${e.target.value}:00` })} disabled={verrou} />
-                            <span className="aide">
-                              {new Date(anim.debut) <= new Date()
-                                ? 'Diffusé dès la publication.'
-                                : `Programmé : visible à partir du ${new Date(anim.debut).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`}
-                            </span>
-                          </label>
-                          <label className={`champ ${tente && erreursAnim.dates ? 'erreur' : ''}`}>
-                            <span className="etiquette">
-                              Fin <small>Vide = permanent</small>
-                            </span>
-                            <input type="datetime-local" value={versLocal(anim.fin)} onChange={(e) => majAnim({ fin: e.target.value ? `${e.target.value}:00` : undefined })} disabled={verrou} />
-                            {tente && erreursAnim.dates && <span className="message-erreur">La fin doit être postérieure à la sortie.</span>}
-                          </label>
-                        </div>
-                        <div className="actions-recap">
-                          <button type="button" className="btn btn-secondaire" onClick={() => setEtape(3)}>
-                            <Icone nom="reglages" taille={15} /> Modifier dans l’atelier spectacle
-                          </button>
-                        </div>
-                      </>
+                        <label className={`champ ${tente && erreursAnim.dates ? 'erreur' : ''}`}>
+                          <span className="etiquette">
+                            Fin <small>Vide = permanent</small>
+                          </span>
+                          <input type="datetime-local" value={versLocal(anim.fin)} onChange={(e) => majAnim({ fin: e.target.value ? `${e.target.value}:00` : undefined })} disabled={verrou} />
+                          {tente && erreursAnim.dates && <span className="message-erreur">La fin doit être postérieure à la sortie.</span>}
+                        </label>
+                      </div>
                     ) : (
                       <div className="ligne-recap">
                         <div>
@@ -609,22 +672,38 @@ function EditeurMonument({ id }: { id?: string }) {
                           <small>Le lieu apparaîtra sur la carte, sans spectacle en réalité augmentée.</small>
                         </div>
                         <button type="button" className="btn btn-secondaire petit" onClick={() => setEtape(3)}>
-                          <Icone nom="plus" taille={13} /> Ajouter dans l’atelier spectacle
+                          <Icone nom="plus" taille={13} /> Ajouter une animation 3D
                         </button>
                       </div>
                     )}
+                    {verrou && (
+                      <p className="note-partage">
+                        <Icone nom="cadenas" taille={14} /> Animation {anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'} par la modération.
+                      </p>
+                    )}
                   </fieldset>
 
-                  <fieldset className="bloc-recap">
-                    <legend>
-                      <Icone nom="carte" taille={16} /> Carte des visiteurs
-                    </legend>
-                    <label className="case">
-                      <input type="checkbox" checked={l.actif} onChange={(e) => maj({ actif: e.target.checked })} />
-                      Spectacle visible sur la carte des visiteurs
-                    </label>
-                    <small className="aide-champ">« Publier » rend le spectacle visible et active son animation ; « Enregistrer » garde les réglages sans rien montrer de plus.</small>
-                  </fieldset>
+                  {agent ? (
+                    <fieldset className="bloc-recap">
+                      <legend>
+                        <Icone nom="carte" taille={16} /> Carte des visiteurs
+                      </legend>
+                      <label className="case">
+                        <input type="checkbox" checked={l.actif} onChange={(e) => maj({ actif: e.target.checked })} />
+                        Spectacle visible sur la carte des visiteurs
+                      </label>
+                      <small className="aide-champ">« Publier » rend le spectacle visible et active son animation ; « Enregistrer » garde les réglages sans rien montrer de plus.</small>
+                    </fieldset>
+                  ) : (
+                    <fieldset className="bloc-recap">
+                      <legend>
+                        <Icone nom="bouclier" taille={16} /> Validation par la mairie
+                      </legend>
+                      <small className="aide-champ">
+                        « Proposer à la mairie » enregistre le spectacle et l’envoie pour vérification. Il apparaîtra sur la carte des visiteurs une fois validé ; vous serez prévenu par mail.
+                      </small>
+                    </fieldset>
+                  )}
                 </div>
 
                 {/* Seulement ce qui reste à faire (rien de plus quand tout est prêt). */}
@@ -643,16 +722,28 @@ function EditeurMonument({ id }: { id?: string }) {
           </section>
 
           <div className="pied-editeur">
-            <button type="button" className="btn btn-fantome" onClick={() => (etape === 1 ? navigate('/backoffice/lieux') : setEtape(etape - 1))}>
-              {etape === 1 ? (
-                'Annuler'
-              ) : (
-                <>
-                  <Icone nom="gauche" taille={15} /> {ETAPES[etape - 2].titre}
-                </>
-              )}
-            </button>
-            {etape < ETAPES.length ? (
+            {!creation && etape < ETAPES.length ? (
+              // Modification : chaque page revient au récapitulatif (les changements sont enregistrés depuis celui-ci).
+              <>
+                <button type="button" className="btn btn-fantome" onClick={revenirAuRecap}>
+                  <Icone nom="gauche" taille={15} /> Récapitulatif
+                </button>
+                <button type="button" className="btn btn-primaire" onClick={revenirAuRecap}>
+                  <Icone nom="check" taille={15} /> Valider et revenir au récapitulatif
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-fantome" onClick={() => (etape === 1 || !creation ? navigate('/backoffice/lieux') : setEtape(etape - 1))}>
+                {etape === 1 || !creation ? (
+                  'Annuler'
+                ) : (
+                  <>
+                    <Icone nom="gauche" taille={15} /> {ETAPES[etape - 2].titre}
+                  </>
+                )}
+              </button>
+            )}
+            {!creation && etape < ETAPES.length ? null : etape < ETAPES.length ? (
               <button type="button" className="btn btn-primaire" onClick={() => void suivant()} disabled={!!envoi}>
                 {envoi === 'enregistrement' ? <span className="spinner" /> : null}
                 {etape === 2 && !l.id ? 'Créer le spectacle' : `Continuer : ${ETAPES[etape].titre}`} <Icone nom="droite" taille={15} />
@@ -664,7 +755,7 @@ function EditeurMonument({ id }: { id?: string }) {
                 </button>
                 <button type="button" className="btn btn-primaire" onClick={() => void publier()} disabled={!!envoi || !ficheComplete || verrou}>
                   {envoi === 'enregistrement' ? <span className="spinner" /> : <Icone nom="check" taille={15} />}
-                  {l.actif && (!avecAnimation || anim.statut === 'PUBLIEE') ? 'Enregistrer et garder publié' : 'Publier'}
+                  {!agent ? (l.validation === 'PROPOSE' ? 'Enregistrer et reproposer' : 'Proposer à la mairie') : l.actif && (!avecAnimation || anim.statut === 'PUBLIEE') ? 'Enregistrer et garder publié' : 'Publier'}
                 </button>
               </div>
             )}
@@ -707,7 +798,51 @@ function EditeurMonument({ id }: { id?: string }) {
           return r
         }}
       />
+      <DialogueMotif
+        ouvert={refus}
+        titre={`Refuser « ${l.nom} »`}
+        description="Le partenaire reçoit le motif par mail ; il pourra corriger son spectacle puis le proposer de nouveau."
+        libelleConfirmer="Refuser le spectacle"
+        danger
+        suggestions={['Position GPS imprécise : placez le spectacle au bon endroit.', 'Animation 3D inadaptée à l’espace public.', 'Présentation incomplète ou à corriger.']}
+        onFermer={() => setRefus(false)}
+        onConfirmer={(motif) => {
+          setRefus(false)
+          void decider('REFUSE', motif)
+        }}
+      />
       {toast.element}
     </>
+  )
+}
+
+
+/**
+ * Catégorie du lieu, choisie dans une liste fixe et déjà traduite (audit : « on s'attend à choisir parmi des
+ * catégories existantes, pas à en créer une »). Une ancienne catégorie libre reste proposée telle quelle.
+ */
+function ChoixCategorie({ valeur, onChange, erreur }: { valeur: Texte3; onChange: (c: Texte3) => void; erreur?: boolean }) {
+  const connue = CATEGORIES_LIEU.find((c) => c.fr === valeur.fr)
+  return (
+    <label className={`champ ${erreur ? 'erreur' : ''}`}>
+      <span className="etiquette">
+        Catégorie <small>Filtre de l’agenda</small>
+      </span>
+      <select
+        value={valeur.fr}
+        onChange={(e) => {
+          const c = CATEGORIES_LIEU.find((x) => x.fr === e.target.value)
+          onChange(c ? { ...c } : valeur)
+        }}
+      >
+        <option value="">Choisir une catégorie…</option>
+        {CATEGORIES_LIEU.map((c) => (
+          <option key={c.fr} value={c.fr}>
+            {c.fr}
+          </option>
+        ))}
+        {valeur.fr && !connue && <option value={valeur.fr}>{valeur.fr} (ancienne catégorie)</option>}
+      </select>
+    </label>
   )
 }

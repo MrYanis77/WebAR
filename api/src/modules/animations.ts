@@ -8,6 +8,7 @@ import { ErreurApi, interdit, introuvable } from '../erreurs.js'
 import { auteur, exigerConnexion, valider, verifierProprietaire, type Utilisateur } from '../middlewares/index.js'
 import { journaliser } from '../services/journal.js'
 import { chargerProprietaires, compterStatistiques, serialiserAnimation } from '../services/serialiser.js'
+import { repasserEnBrouillon } from './lieux.js'
 import { idParam, verifierPeutCreer } from './outils.js'
 
 export const routesAnimations = Router()
@@ -17,7 +18,6 @@ const inclus = { fichier_clip: true, fichier_animation_modele_idTofichier: true,
 
 /** Contrôles communs à la création et à la modification ; renvoie les colonnes à écrire. */
 async function preparer(u: Utilisateur, d: DonneesAnimation) {
-  if (d.type === 'LIEU' && u.role !== 'AGENT') throw interdit('Les animations de lieu sont réservées aux agents de la mairie.')
   const modele = await prisma.fichier.findUnique({ where: { id: d.modeleId }, include: { fichier_clip: true } })
   if (!modele || modele.type !== 'MODELE_3D') throw new ErreurApi(400, 'Modèle 3D introuvable.')
   if (u.role !== 'AGENT' && modele.proprietaire_id !== u.compteId) throw interdit('Ce modèle appartient à un autre compte.')
@@ -27,7 +27,12 @@ async function preparer(u: Utilisateur, d: DonneesAnimation) {
     if (!son || son.type !== 'SON' || son.statut_controle !== 'CONFORME') throw new ErreurApi(409, 'Le son doit être conforme au contrôle automatique.')
     if (u.role !== 'AGENT' && son.proprietaire_id !== u.compteId) throw interdit('Ce son appartient à un autre compte.')
   }
-  if (d.type === 'LIEU' && !(await prisma.lieu.findUnique({ where: { id: d.lieuId! } }))) throw new ErreurApi(400, 'Lieu introuvable.')
+  if (d.type === 'LIEU') {
+    const lieu = await prisma.lieu.findUnique({ where: { id: d.lieuId! } })
+    if (!lieu) throw new ErreurApi(400, 'Lieu introuvable.')
+    // Un partenaire n'anime que les spectacles qu'il propose lui-même (validés ensuite par la mairie).
+    if (u.role !== 'AGENT' && lieu.proprietaire_id !== u.compteId) throw interdit('Les animations de ce spectacle sont réservées à la mairie.')
+  }
   // L'animation choisie doit appartenir au modèle (clé composite modele_id + clip_id en base).
   const clip = d.clipIndice === null || d.clipIndice === undefined ? null : modele.fichier_clip.find((c) => c.indice === d.clipIndice)
   if (d.clipIndice !== null && d.clipIndice !== undefined && !clip) throw new ErreurApi(400, 'Cette animation n’existe pas dans le modèle 3D.')
@@ -79,7 +84,7 @@ routesAnimations.get('/', async (req, res) => {
   const u = req.utilisateur!
   const [liste, proprio, lancements] = await Promise.all([
     prisma.animation.findMany({
-      where: u.role === 'AGENT' ? {} : { OR: [{ proprietaire_id: u.compteId }, { type: 'LIEU' }] },
+      where: u.role === 'AGENT' ? {} : { OR: [{ proprietaire_id: u.compteId }, { type: 'LIEU', lieu: { validation: 'VALIDE' } }] },
       include: inclus,
       orderBy: { modifie_le: 'desc' },
     }),
@@ -95,8 +100,10 @@ routesAnimations.post('/', valider(schemaAnimation), async (req, res) => {
   const d = req.body as DonneesAnimation
   const donnees = await preparer(u, d)
   const a = await prisma.$transaction(async (tx) => {
-    const cree = await tx.animation.create({ data: { ...donnees, proprietaire_id: u.compteId, statut: d.publier ? 'PUBLIEE' : 'BROUILLON' } })
-    await journaliser(auteur(req), d.publier ? 'PUBLICATION' : 'CREATION', 'Animation', cree.id, cree.titre, undefined, tx)
+    // Spectacle d'un partenaire : jamais publié directement, la mairie le valide.
+    const publier = d.publier && !(u.role !== 'AGENT' && d.type === 'LIEU')
+    const cree = await tx.animation.create({ data: { ...donnees, proprietaire_id: u.compteId, statut: publier ? 'PUBLIEE' : 'BROUILLON' } })
+    await journaliser(auteur(req), publier ? 'PUBLICATION' : 'CREATION', 'Animation', cree.id, cree.titre, undefined, tx)
     return cree
   })
   res.status(201).json(await repondre(a.id))
@@ -111,11 +118,15 @@ routesAnimations.patch('/:id', valider(schemaAnimation), async (req, res) => {
   if ((existante.statut === 'SUSPENDUE' || existante.statut === 'RETIREE') && u.role !== 'AGENT') throw interdit('Contenu suspendu ou retiré par la mairie.')
   const d = req.body as DonneesAnimation
   const donnees = await preparer(u, d)
-  const statut = existante.statut === 'SUSPENDUE' || existante.statut === 'RETIREE' ? existante.statut : d.publier ? 'PUBLIEE' : existante.statut
+  const spectaclePartenaire = u.role !== 'AGENT' && d.type === 'LIEU'
+  const statut =
+    existante.statut === 'SUSPENDUE' || existante.statut === 'RETIREE' ? existante.statut : spectaclePartenaire ? 'BROUILLON' : d.publier ? 'PUBLIEE' : existante.statut
   await prisma.$transaction(async (tx) => {
     await tx.animation.update({ where: { id: existante.id }, data: { ...donnees, statut, modifie_le: new Date() } })
     await journaliser(auteur(req), 'MODIFICATION', 'Animation', existante.id, donnees.titre, undefined, tx)
   })
+  // Spectacle d'un partenaire modifié : il repasse en brouillon jusqu'à sa nouvelle validation.
+  if (spectaclePartenaire && donnees.lieu_id) await repasserEnBrouillon(donnees.lieu_id)
   res.json(await repondre(existante.id))
 })
 
@@ -125,6 +136,7 @@ routesAnimations.patch('/:id/statut', async (req, res) => {
   if (!a) throw introuvable('Animation introuvable.')
   verifierProprietaire(req, a.proprietaire_id)
   if (a.statut === 'SUSPENDUE' || a.statut === 'RETIREE') throw new ErreurApi(409, 'Contenu suspendu ou retiré par la mairie.')
+  if (a.type === 'LIEU' && req.utilisateur!.role !== 'AGENT') throw interdit('Proposez votre spectacle à la mairie : elle active son animation en le validant.')
   const statut = a.statut === 'PUBLIEE' ? 'BROUILLON' : 'PUBLIEE'
   await prisma.$transaction(async (tx) => {
     await tx.animation.update({ where: { id: a.id }, data: { statut, modifie_le: new Date() } })

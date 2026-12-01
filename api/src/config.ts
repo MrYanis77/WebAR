@@ -25,9 +25,16 @@ export const config = {
   secretCsrf: requis('CSRF_SECRET'),
   altchaHmac: requis('ALTCHA_HMAC'),
   altchaHmacCle: requis('ALTCHA_HMAC_CLE'),
+  /**
+   * Envoi des mails : relais SMTP de Brevo (smtp-relay.brevo.com:587, STARTTLS, identifiant et clé SMTP)
+   * en production ; Mailpit en local (127.0.0.1:1025, sans identifiant). L'expéditeur doit être une
+   * adresse validée dans Brevo.
+   */
   smtp: {
     hote: process.env.SMTP_HOTE ?? '127.0.0.1',
     port: Number(process.env.SMTP_PORT ?? 1025),
+    utilisateur: process.env.SMTP_UTILISATEUR || undefined,
+    motDePasse: process.env.SMTP_MOT_DE_PASSE || undefined,
     expediteur: process.env.MAIL_EXPEDITEUR ?? 'Mira <ne-pas-repondre@montbeliard.fr>',
   },
   /**

@@ -1688,3 +1688,136 @@ i.cyan { background: var(--cyan); }
   .choix-modele-atelier select { flex: 1; max-width: none; }
   .atelier-blender .atelier-actions { width: 100%; margin-left: 0; }
 }
+
+/* =============================================================== Retours de l'audit (30/11)
+   1. Ateliers : plus de barre du haut ni de barre d'état ; le panneau des propriétés reste affiché.
+   2. Atelier spectacle : « Transformation » en trois parties (Déplacer G, Pivoter R, Dimensions S),
+      grisée tant qu'aucun modèle n'est choisi.
+   3. Vue d'ensemble : toute la ligne d'une tâche « À traiter » est cliquable, pas seulement la flèche.
+   4. Étape 2 du spectacle : le dernier bloc n'a plus l'air coupé (marge sous le bloc). */
+
+.atelier-integre.studio.studio-blender.sans-barres:not(.pile) { grid-template-areas: 'vue poignee panneau'; grid-template-rows: minmax(0, 1fr); }
+.atelier-integre.studio.studio-blender.sans-barres.pile { grid-template-areas: 'vue' 'panneau'; grid-template-rows: 380px auto; }
+
+.transformation-3 .corps-section { gap: 8px; }
+.transformation-3.grisee .partie-transformation { opacity: 0.5; }
+.transformation-3 .outil-vide { margin: 0; }
+.partie-transformation { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
+.partie-transformation.actif { border-color: var(--wine); box-shadow: inset 3px 0 0 var(--wine); }
+.tete-partie { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 2px 8px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.tete-partie:disabled { cursor: not-allowed; }
+.tete-partie strong { font-size: 14.5px; }
+.tete-partie kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--sand-2); font: 700 11.5px/1 var(--font-texte); }
+.partie-transformation.actif .tete-partie kbd { border-color: var(--wine); background: var(--wine); color: #fff; }
+.tete-partie small { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.corps-partie { display: grid; gap: 10px; }
+.corps-partie:empty { display: none; }
+
+.liste-alertes li.alerte-cliquable { position: relative; margin-inline: -10px; padding-inline: 10px; border-radius: 10px; cursor: pointer; transition: background 0.15s; }
+.liste-alertes li.alerte-cliquable:hover { background: var(--sand-2); }
+.liste-alertes li.alerte-cliquable > a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.liste-alertes li.alerte-cliquable > a:focus-visible { outline: none; }
+.liste-alertes li.alerte-cliquable:has(> a:focus-visible) { outline: 2px solid var(--wine); outline-offset: -2px; }
+
+.position-monument { padding-bottom: 8px; }
+.position-monument > .bloc-etape:last-child { margin-bottom: 0; }
+
+.indication-rotation { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+.indication-rotation kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--sand-2); font: 650 12px/1.4 var(--font-texte); }
+
+/* 5. « Ajouter un modèle à la scène » : fenêtre posée sur l'atelier (l'atelier reste visible autour),
+      au lieu d'un écran qui remplaçait tout le back-office et donnait l'impression d'avoir changé de page. */
+.voile-fenetre-scene { position: fixed; inset: 0; z-index: 299; background: rgb(20 21 24 / 0.55); backdrop-filter: blur(2px); }
+.atelier-3d.fenetre-scene { inset: 4vh 4vw; overflow: hidden; border: 1px solid #121316; border-radius: 16px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.35); }
+@media (max-width: 760px) { .atelier-3d.fenetre-scene { inset: 8px; border-radius: 12px; } }
+
+/* =============================================================== Audit du 01/12 */
+
+/* Champs de compte : mot de passe avec œil, règles du mot de passe sécurisé, téléphone +33. */
+.champ-mot-de-passe { position: relative; display: block; }
+.champ-mot-de-passe input { padding-right: 46px; }
+.oeil-mot-de-passe { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); transform: translateY(-50%); cursor: pointer; }
+.oeil-mot-de-passe:hover, .oeil-mot-de-passe:focus-visible { background: var(--sand-2); color: var(--ink); }
+.regles-mot-de-passe { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--sand-2); }
+.force-mot-de-passe { height: 6px; overflow: hidden; border-radius: 6px; background: #e3ded5; }
+.force-mot-de-passe span { display: block; height: 100%; border-radius: 6px; background: #b42318; transition: width 0.2s ease, background 0.2s ease; }
+.force-mot-de-passe.moyen span { background: #c27c0e; }
+.force-mot-de-passe.bon span, .force-mot-de-passe.fort span { background: var(--green); }
+.libelle-force { color: var(--muted); font-size: 13px; font-weight: 600; }
+.regles-mot-de-passe ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 3px 12px; }
+.regles-mot-de-passe li { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+.regles-mot-de-passe li svg { flex: none; color: #b42318; }
+.regles-mot-de-passe li.ok { color: var(--green); }
+.regles-mot-de-passe li.ok svg { color: var(--green); }
+.champ-telephone { display: flex; align-items: stretch; }
+.champ-telephone .indicatif { display: flex; align-items: center; padding: 0 10px; border: 1px solid #d6d1c9; border-right: 0; border-radius: 10px 0 0 10px; background: var(--sand-2); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.champ .champ-telephone input { border-radius: 0 10px 10px 0; }
+.champ .aide.disponible { display: flex; align-items: center; gap: 4px; color: var(--green); font-weight: 600; }
+.champ .aide.verification { color: var(--muted-2); }
+.lien-oubli { margin-top: -6px; text-align: right; font-size: 14px; }
+.lien-oubli a { color: var(--wine); font-weight: 600; }
+.info-acces { display: flex; align-items: center; gap: 6px; }
+
+/* Notifications : cloche avec le nombre de nouvelles, croix pour fermer, suppression. */
+.bo-icone.notif::after { content: none; }
+.bo-icone.notif.active { border-color: var(--wine); color: var(--wine); }
+.bo-icone.notif.active svg { animation: sonnerie 1.6s ease-in-out 2; transform-origin: 50% 10%; }
+@keyframes sonnerie { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+.compteur-notif { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid #fff; border-radius: 10px; background: var(--wine); color: #fff; font-size: 11.5px; font-weight: 800; line-height: 1; }
+.popover.notifs { width: min(380px, calc(100vw - 24px)); max-height: min(560px, 75vh); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.popover.notifs .tete-notifs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 10px 10px 14px; border-bottom: 1px solid #efebe5; }
+.popover.notifs .tete-notifs strong { font: 600 15px var(--font-titre); }
+.popover.notifs .tete-notifs small { display: block; color: var(--muted-2); font-size: 12.5px; }
+.popover.notifs .fermer-notifs { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
+.popover.notifs .fermer-notifs:hover { background: var(--sand-2); }
+.popover.notifs ul { flex: 1; margin: 0; padding: 0 14px; overflow-y: auto; }
+.popover.notifs li { position: relative; align-items: flex-start; padding: 10px 30px 10px 0; }
+.popover.notifs li:first-child { border-top: 0; }
+.popover.notifs li b { text-transform: none; }
+.popover.notifs li .point { background: transparent; }
+.popover.notifs li.nouvelle .point { background: var(--wine); }
+.popover.notifs li.nouvelle b { color: var(--wine); }
+.popover.notifs .supprimer-notif { position: absolute; top: 8px; right: 0; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-2); cursor: pointer; }
+.popover.notifs .supprimer-notif:hover { background: var(--wine-soft); color: var(--wine); }
+.popover.notifs .pied-notifs { display: flex; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid #efebe5; }
+.popover.notifs .vide-notifs { padding: 18px 0; color: var(--muted); }
+
+/* Page « Comptes » (agents) et « Mon compte ». */
+.ligne-compte-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.formulaire-compte { display: grid; gap: 14px; }
+.formulaire-compte fieldset { display: grid; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.formulaire-compte legend { padding: 0 6px; font-weight: 700; }
+.mon-compte { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
+.mon-compte .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* Spectacles proposés par les partenaires. */
+.bandeau-validation { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--sand-2); font-size: 14.5px; }
+.bandeau-validation.propose { border-color: #e7c27a; background: #fdf6e7; }
+.bandeau-validation.refuse { border-color: #f0b4ae; background: var(--wine-soft); }
+.bandeau-validation.valide { border-color: #a9dcc6; background: var(--green-soft); }
+.bandeau-validation > div { flex: 1; min-width: 220px; }
+.bandeau-validation strong { display: block; }
+
+/* Récapitulatif d'un spectacle ou d'une affiche existante : sections résumées, chacune avec son bouton. */
+.recap-sections { display: grid; gap: 12px; margin-bottom: 16px; }
+.section-recap { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: #fff; }
+.section-recap > .icone-section { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--wine-soft); color: var(--wine); }
+.section-recap h3 { margin: 0 0 4px; font-size: 16px; }
+.section-recap dl { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; color: var(--muted); font-size: 14px; }
+.section-recap dl div { display: flex; gap: 4px; }
+.section-recap dt { color: var(--muted-2); }
+.section-recap dd { margin: 0; color: var(--ink); font-weight: 600; }
+.section-recap .alerte-section { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: #9a5b00; font-size: 13.5px; font-weight: 600; }
+.section-recap.a-corriger { border-color: #e7c27a; background: #fffaf0; }
+@media (max-width: 640px) { .section-recap { grid-template-columns: auto minmax(0, 1fr); } .section-recap > .btn { grid-column: 1 / -1; } }
+
+/* Studio : fusion des animations du modèle, présentée clairement. */
+.fusion-animations { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sand-2); }
+.fusion-animations .titre-fusion { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.fusion-animations .choix-fusion { display: grid; gap: 6px; }
+.fusion-animations .choix-fusion label { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font-size: 14px; cursor: pointer; }
+.fusion-animations .choix-fusion label.actif { border-color: var(--wine); box-shadow: 0 0 0 1px var(--wine); }
+.fusion-animations .choix-fusion small { display: block; color: var(--muted); font-weight: 400; }
+.fusion-animations .liste-clips { display: flex; flex-wrap: wrap; gap: 5px; }
+.fusion-animations .liste-clips span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 12.5px; }
+.fusion-animations .liste-clips span.joue { border-color: var(--wine); color: var(--wine); font-weight: 600; }

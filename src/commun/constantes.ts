@@ -78,3 +78,19 @@ export const REGLAGE_AFFICHE_RA_DEFAUT: Readonly<import('./types').ReglageAffich
  * la scanne entre 0,5 et 3 m (BNF-05), l'animation reste dans cette zone.
  */
 export const RAYON_AFFICHE_M = 3
+
+/**
+ * Catégories des lieux de spectacle : une liste fixe, traduite (audit du 30/11 : on choisit une catégorie
+ * existante au lieu d'en créer une). Elles servent de filtre dans l'agenda des visiteurs.
+ */
+export const CATEGORIES_LIEU: { fr: string; en: string; de: string }[] = [
+  { fr: 'Patrimoine et histoire', en: 'Heritage & history', de: 'Kulturerbe & Geschichte' },
+  { fr: 'Musée', en: 'Museum', de: 'Museum' },
+  { fr: 'Culture et spectacles', en: 'Culture & shows', de: 'Kultur & Aufführungen' },
+  { fr: 'Musique', en: 'Music', de: 'Musik' },
+  { fr: 'Parc et nature', en: 'Parks & nature', de: 'Parks & Natur' },
+  { fr: 'Sport', en: 'Sport', de: 'Sport' },
+  { fr: 'Commerce et marché', en: 'Shops & markets', de: 'Handel & Märkte' },
+  { fr: 'Fêtes et événements', en: 'Festivals & events', de: 'Feste & Veranstaltungen' },
+  { fr: 'Vie locale', en: 'Local life', de: 'Stadtleben' },
+]

@@ -1114,6 +1114,22 @@
 .panneau-affiche .btn-bloc { min-height: 50px; font-size: 15.5px; }
 .zone-camera-affiche .sous-titres { bottom: 230px; }
 .ecran-affiche .fleche-bord.bas { bottom: 250px; }
+
+/* Audit du 01/12 : panneau du spectacle réduit, pour laisser la caméra visible. Titre sur une ligne,
+   commandes en icônes et « Terminer » sur une seule ligne (environ 110 px de haut au lieu de 260). */
+.panneau-affiche { left: 10px; right: 10px; gap: 8px; padding: 10px 12px; border-radius: 18px; background: rgb(250 248 244 / 0.93); }
+.panneau-affiche .tete-panneau small { font-size: 11px; }
+.panneau-affiche .tete-panneau strong { font-size: 16.5px; }
+.panneau-affiche .bascule-infos { font-size: 13px; }
+.commandes-affiche.compactes { display: flex; align-items: center; gap: 6px; }
+.commandes-affiche.compactes > button:not(.terminer-spectacle) { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 12px; }
+.commandes-affiche.compactes .terminer-spectacle { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; }
+.commandes-affiche.compactes .terminer-spectacle svg { color: #fff; }
+.zone-camera-affiche .modele-ra { inset: 56px 0 120px; }
+.reperes.affiche { inset: 120px 60px 150px; }
+.zone-camera-affiche .sous-titres { bottom: 130px; }
+.ecran-affiche .fleche-bord.bas { bottom: 140px; }
+.controles-ra .terminer-ra { padding: 6px 10px; border-radius: 12px; background: var(--wine); }
 /* Pages qui défilent : la barre de navigation reste collée en bas de l’écran (elle défilait avec le contenu). */
 .page-defilante:has(> .nav-bas) { padding-bottom: 0; }
 .page-defilante > .nav-bas { position: sticky; bottom: 0; margin-top: 16px; }
@@ -1313,3 +1329,18 @@ html.ra-webxr, html.ra-webxr body, .ra-webxr .telephone, .ra-webxr .ecran, .ra-w
 /* Carte : position approximative (Android sans « position exacte ») : explication au-dessus de « Ma position ». */
 .alerte-position { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 13px; line-height: 1.4; box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); }
 .alerte-position svg { flex: none; margin-top: 2px; }
+
+/* =============================================================== Retours de l'audit (30/11)
+   1. « Vous êtes arrivé » : bandeau discret (translucide, plus petit) et texte lisible en entier
+      (il passe à la ligne au lieu d'être coupé par « … »).
+   2. Scanner : consigne « Visez le QR code d'une affiche » sous le réticule. */
+
+.message-proximite { width: min(360px, calc(100% - 24px)); gap: 8px; padding: 6px 6px 6px 8px; border-radius: 12px; background: rgb(16 18 20 / 0.72); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); backdrop-filter: blur(8px); }
+.message-proximite .icone-proximite { width: 26px; height: 26px; border-radius: 8px; }
+.message-proximite strong { font-size: 13px; }
+.message-proximite p { overflow: visible; font-size: 12px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.message-proximite .btn { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.message-proximite .fermer-proximite { width: 26px; height: 26px; background: transparent; color: rgb(255 255 255 / 0.75); }
+
+.aide-qr-scan { position: absolute; top: calc(46% + 44px); left: 50%; z-index: 2; max-width: calc(100% - 32px); margin: 0; padding: 4px 10px; border-radius: 999px; transform: translateX(-50%); color: rgb(255 255 255 / 0.9); font-size: 12.5px; text-align: center; text-shadow: 0 1px 6px rgb(0 0 0 / 0.7); pointer-events: none; }
+.aide-qr-scan.alerte { background: rgb(16 18 20 / 0.6); color: #ffd5a8; text-shadow: none; backdrop-filter: blur(6px); }

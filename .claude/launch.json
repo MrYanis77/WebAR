@@ -51,6 +51,19 @@
         "--strictPort"
       ],
       "port": 4173
+    },
+    {
+      "name": "webar-telephone",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5180",
+        "--strictPort"
+      ],
+      "port": 5180
     }
   ]
 }

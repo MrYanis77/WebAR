@@ -15,6 +15,7 @@ import type {
   Fichier,
   Lieu,
   MotifSignalement,
+  Notification,
   ParametresOptimisation,
   Partenaire,
   PointStat,
@@ -22,6 +23,7 @@ import type {
   Session,
   Signalement,
   StatutCompte,
+  Utilisateur,
   Zone,
 } from './types'
 
@@ -110,7 +112,64 @@ export function useStatistiques(jours: number) {
 }
 
 export function useNotifications(actif: boolean) {
-  return useQuery({ queryKey: ['notifications'], queryFn: () => appelApi<EntreeJournal[]>('/notifications'), enabled: actif, refetchInterval: 60_000 })
+  return useQuery({ queryKey: ['notifications'], queryFn: () => appelApi<Notification[]>('/notifications'), enabled: actif, refetchInterval: 60_000 })
+}
+
+/** Ouverture des notifications : la pastille du nombre de nouvelles revient à zéro. */
+export async function marquerNotificationsLues() {
+  await appelApi('/notifications/lues', { methode: 'POST' })
+  await rafraichir('notifications')
+}
+
+/** Supprime une notification (id) ou toutes (sans id) de son espace. */
+export async function supprimerNotifications(id?: string) {
+  await appelApi(id ? `/notifications/${id}` : '/notifications', { methode: 'DELETE' })
+  await rafraichir('notifications')
+}
+
+// ---------------------------------------------------------------- comptes (agents) et mon compte
+
+export function useUtilisateurs(actif = true) {
+  return useQuery({ queryKey: ['utilisateurs'], queryFn: () => appelApi<Utilisateur[]>('/admin/utilisateurs'), enabled: actif })
+}
+
+export interface DonneesCompteAdmin {
+  role: 'AGENT' | 'PARTENAIRE'
+  nom: string
+  email: string
+  statut: StatutCompte
+  motif?: string
+  nomStructure?: string
+  secteur?: string
+  adresse?: string
+  contactTelephone?: string
+  motDePasse?: string
+}
+
+/** Création (sans id) ou modification d'un compte par un agent. */
+export async function enregistrerUtilisateur(d: DonneesCompteAdmin, id?: string) {
+  const r = id ? await appelApi<Utilisateur>(`/admin/utilisateurs/${id}`, { methode: 'PUT', corps: d }) : await appelApi<Utilisateur>('/admin/utilisateurs', { methode: 'POST', corps: d })
+  await rafraichir('utilisateurs', 'partenaires', 'decisions', 'journal')
+  return r
+}
+
+/** Envoie au compte un lien pour choisir un nouveau mot de passe. */
+export async function envoyerLienMotDePasse(id: string) {
+  await appelApi(`/admin/utilisateurs/${id}/lien-mot-de-passe`, { methode: 'POST' })
+}
+
+export function useMonCompte() {
+  return useQuery({ queryKey: ['mon-compte'], queryFn: () => appelApi<Utilisateur>('/compte') })
+}
+
+export async function majMonCompte(d: { nom: string; email: string; nomStructure?: string; secteur?: string; adresse?: string; contactTelephone?: string; motDePasseActuel?: string }) {
+  const r = await appelApi<Utilisateur>('/compte', { methode: 'PUT', corps: d })
+  await rafraichir('mon-compte', 'session', 'partenaires')
+  return r
+}
+
+export async function changerMotDePasse(motDePasseActuel: string, nouveau: string) {
+  await appelApi('/compte/mot-de-passe', { methode: 'PUT', corps: { motDePasseActuel, nouveau } })
 }
 
 /** Après une modification : relit les données concernées. */
@@ -205,6 +264,24 @@ export interface DonneesInscription {
 
 export function inscrirePartenaire(d: DonneesInscription) {
   return appelApi('/auth/inscription', { methode: 'POST', corps: d, publique: true })
+}
+
+/** Vérifications en direct du formulaire d'inscription. */
+export function verifierDisponibilite(p: { email?: string; structure?: string }) {
+  const q = new URLSearchParams()
+  if (p.email) q.set('email', p.email)
+  if (p.structure) q.set('structure', p.structure)
+  return appelApi<{ emailLibre?: boolean; emailValide?: boolean; structureLibre?: boolean }>(`/auth/disponibilite?${q}`)
+}
+
+/** Mot de passe oublié : un lien est envoyé par mail si l'adresse correspond à un compte. */
+export function demanderReinitialisation(email: string) {
+  return appelApi('/auth/mot-de-passe-oublie', { methode: 'POST', corps: { email }, publique: true })
+}
+
+/** Nouveau mot de passe choisi depuis le lien reçu par mail. */
+export function reinitialiserMotDePasse(jeton: string, motDePasse: string) {
+  return appelApi<{ email: string }>('/auth/reinitialisation', { methode: 'POST', corps: { jeton, motDePasse }, publique: true })
 }
 
 // ---------------------------------------------------------------- partenaires et charte
@@ -445,6 +522,20 @@ export async function enregistrerLieu(l: Lieu) {
   return r
 }
 
+
+/** Un partenaire propose son spectacle à la mairie. */
+export async function proposerLieu(id: string) {
+  const r = await appelApi<Lieu>(`/lieux/${id}/proposer`, { methode: 'POST' })
+  await rafraichir('lieux', 'animations', 'journal')
+  return r
+}
+
+/** Un agent valide ou refuse un spectacle proposé par un partenaire. */
+export async function validerLieu(id: string, decision: 'VALIDE' | 'REFUSE', motif?: string) {
+  const r = await appelApi<Lieu>(`/lieux/${id}/validation`, { methode: 'POST', corps: { decision, motif } })
+  await rafraichir('lieux', 'animations', 'public-lieux', 'journal', 'notifications')
+  return r
+}
 
 export async function majScore(
   lieuId: string,

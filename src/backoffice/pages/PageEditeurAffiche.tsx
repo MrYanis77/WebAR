@@ -27,7 +27,7 @@ import { SonEtDuree, useReglagesModele } from '../composants/atelier/OutilsAteli
 import { EchelleFormat } from '../composants/EchelleFormat'
 import { exporterPng } from '../composants/exportAffiche'
 import { peutCreer, proprietaireDe, useSession } from '../session'
-import { BadgeStatut, DialogueSuppression, formaterPoids, maintenantLocal, toastApresNavigation, useToast } from '../ui'
+import { BadgeStatut, DialogueSuppression, formaterPoids, maintenantLocal, SectionRecap, toastApresNavigation, useToast } from '../ui'
 import { RecadrageAffiche } from '../composants/RecadrageAffiche'
 
 const ApercuAnimationAffiche = lazy(() => import('../composants/ApercuAnimationAffiche'))
@@ -99,8 +99,12 @@ function Editeur({ id }: { id?: string }) {
   const agent = session.role === 'AGENT'
   const existante = etat.affiches.find((a) => a.id === id)
   // Après la création, l'éditeur est rouvert sur l'URL de l'affiche à l'étape du placement du QR code.
-  const etapeDemandee = (location.state as { etape?: number } | null)?.etape
+  const demande = location.state as { etape?: number; creation?: boolean; probleme?: string } | null
+  const etapeDemandee = demande?.etape
   const [etape, setEtape] = useState(etapeDemandee ?? (existante ? 5 : 1))
+  // Comme les spectacles (audit du 01/12) : les étapes ne guident que la création ; une affiche existante
+  // s'ouvre sur un récapitulatif complet dont chaque section ouvre sa page (image, textes, studio, QR code).
+  const [creation] = useState(() => !existante || !!demande?.creation)
   const [envoi, setEnvoi] = useState<string | null>(null)
   /** Résultat de la conversion d'un PDF (pages, format détecté). */
   const [infoImport, setInfoImport] = useState<string | null>(null)
@@ -188,7 +192,7 @@ function Editeur({ id }: { id?: string }) {
   const animModifiable = !lectureSeule && (!anim.id || agent || anim.proprietaireId === session.partenaireId) && anim.statut !== 'SUSPENDUE' && anim.statut !== 'RETIREE'
   const animModifiee = JSON.stringify(anim) !== animEnregistree.current || modele.modifie
   const afficheMontree = useMemo(() => ({ ...brouillon, codeQr: brouillon.codeQr || 'apercu' }), [brouillon])
-  const animApercu = useMemo<Animation>(() => ({ ...anim, modeleUrl: fichierModele?.url, reglages3d: modele.reglages }), [anim, fichierModele?.url, modele.reglages])
+  const animApercu = useMemo<Animation>(() => ({ ...anim, modeleUrl: fichierModele?.url ?? anim.modeleUrl, reglages3d: fichierModele ? modele.reglages : (anim.reglages3d ?? modele.reglages) }), [anim, fichierModele, modele.reglages])
 
   if (id && !existante && !brouillon.id) {
     return (
@@ -409,7 +413,7 @@ function Editeur({ id }: { id?: string }) {
         const r = await toutEnregistrer(etape === 3)
         if (!a.id) {
           await envoyerZone(r.id)
-          navigate(`/backoffice/affiches/${r.id}`, { replace: true, state: { etape: 4 } })
+          navigate(`/backoffice/affiches/${r.id}`, { replace: true, state: { etape: 4, creation: true } })
           return
         }
       } catch (e) {
@@ -445,6 +449,17 @@ function Editeur({ id }: { id?: string }) {
     } finally {
       setEnvoi(null)
     }
+  }
+
+  /** Page d'une section (modification) validée : retour au récapitulatif, où l'on enregistre. */
+  function revenirAuRecap() {
+    setTente(true)
+    if (etape === 1 && (!a.imageId || erreurZone)) return
+    if (etape === 2 && Object.values(erreursInfos).some(Boolean)) return
+    if (etape === 3 && Object.values(erreursAnim).some(Boolean)) return
+    if (etape === 4 && qrTropPetit) return
+    setTente(false)
+    setEtape(5)
   }
 
   /**
@@ -578,7 +593,7 @@ function Editeur({ id }: { id?: string }) {
             <Icone nom="gauche" taille={14} /> Affiches
           </Link>
           <h1>{existante ? existante.nom : 'Nouvelle affiche'}</h1>
-          <p>Votre affiche, l’animation 3D qui en sort et son QR code, en 5 étapes.</p>
+          <p>{creation ? 'Votre affiche, l’animation 3D qui en sort et son QR code, en 5 étapes.' : 'Récapitulatif de votre affiche : chaque partie s’ouvre et se modifie depuis ici.'}</p>
         </div>
         <div className="bo-entete-actions">
           {enregistree && <BadgeStatut statut={a.statut} />}
@@ -596,6 +611,7 @@ function Editeur({ id }: { id?: string }) {
       </header>
       <div className={`editeur-affiche ${atelierPleineLargeur ? 'pleine-largeur' : ''} ${etape === 4 ? 'etape-qr' : ''}`}>
         <div className="editeur-formulaire">
+          {creation && (
           <ol className="etapes-editeur" aria-label="Étapes de création de l’affiche">
             {ETAPES.map((e, i) => (
               <li key={e.titre} className={etape === i + 1 ? 'actif' : etape > i + 1 ? 'fait' : ''}>
@@ -607,12 +623,21 @@ function Editeur({ id }: { id?: string }) {
               </li>
             ))}
           </ol>
+          )}
 
           <section className="section-editeur">
             <div className="tete-etape">
-              <span className="eyebrow">
-                Étape {etape} sur {ETAPES.length}
-              </span>
+              {creation ? (
+                <span className="eyebrow">
+                  Étape {etape} sur {ETAPES.length}
+                </span>
+              ) : (
+                etape < 5 && (
+                  <button type="button" className="btn btn-texte petit retour-recap" onClick={revenirAuRecap}>
+                    <Icone nom="gauche" taille={14} /> Retour au récapitulatif
+                  </button>
+                )
+              )}
               <h2>{etape === 5 && publiee ? 'Votre affiche est publiée' : infoEtape.h2}</h2>
               <p className="intro-etape">{infoEtape.intro}</p>
             </div>
@@ -846,6 +871,29 @@ function Editeur({ id }: { id?: string }) {
 
             {etape === 3 && (
               <>
+                {/* Ouvert depuis « Animation à corriger » (liste des affiches) ou le récapitulatif : le problème
+                    est dit ici, avec l'action qui le règle, au lieu de renvoyer au récapitulatif (audit du 01/12). */}
+                {(alerteAnim || (!creation && demande?.probleme)) && (
+                  <div className="bandeau-validation propose" role="status">
+                    <Icone nom="alerte" taille={18} />
+                    <div>
+                      <strong>Problème à corriger sur l’animation</strong>
+                      <small>
+                        {alerteAnim ?? demande?.probleme}{' '}
+                        {anim.statut === 'BROUILLON' && publiee && animModifiable
+                          ? 'Cliquez sur « Activer l’animation ».'
+                          : anim.statut === 'SUSPENDUE' || anim.statut === 'RETIREE'
+                            ? 'Choisissez une autre animation dans le panneau, ou contactez la mairie.'
+                            : 'Choisissez une animation disponible pendant toute la période de l’affiche, ou modifiez ses dates.'}
+                      </small>
+                    </div>
+                    {anim.statut === 'BROUILLON' && publiee && animModifiable && anim.id && (
+                      <button type="button" className="btn btn-primaire petit" onClick={() => void activerAnimation()} disabled={!!envoi}>
+                        {envoi === 'activation' ? <span className="spinner" /> : <Icone nom="check" taille={14} />} Activer l’animation
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="atelier-etape">
                   <Suspense
                     fallback={
@@ -857,7 +905,7 @@ function Editeur({ id }: { id?: string }) {
                     <AtelierAffiche
                       animation={anim}
                       onAnimation={majAnim}
-                      reglages3d={modele.reglages}
+                      reglages3d={fichierModele ? modele.reglages : (anim.reglages3d ?? modele.reglages)}
                       onReglages3d={modele.setReglages}
                       affiche={afficheMontree}
                       sansQr={!qrVisible}
@@ -996,8 +1044,59 @@ function Editeur({ id }: { id?: string }) {
 
             {etape === 5 && (
               <>
-                {/* Formulaire récapitulatif : toute l'affiche, modifiable sur place. Les réglages visuels
-                    (image, atelier, position du QR code) renvoient à leur étape. */}
+                {/* Récapitulatif complet (même système que les spectacles) : chaque partie de l'affiche, résumée,
+                    avec le bouton qui ouvre sa page. Les champs courants restent modifiables dessous. */}
+                <div className="recap-sections">
+                  <SectionRecap
+                    icone="affiche"
+                    titre="Image et emplacement"
+                    lignes={[
+                      ['Image', a.image ? `${a.image.largeur} × ${a.image.hauteur} px` : 'aucune'],
+                      ['Format', a.format ?? 'A3'],
+                      ['Emplacement', etat.zones.find((z) => z.id === a.zoneId)?.nom ?? (a.zoneProposeeId ? 'demandé, en attente' : 'à choisir')],
+                    ]}
+                    alerte={!imagePrete ? 'Image manquante' : erreurZone ? 'Emplacement à choisir' : undefined}
+                    bouton="Modifier l’image et l’emplacement"
+                    onOuvrir={() => setEtape(1)}
+                  />
+                  <SectionRecap
+                    icone="texte"
+                    titre="Textes et dates"
+                    lignes={[
+                      ['Nom', a.nom || '—'],
+                      ['Accroche', a.accroche || '—'],
+                      ['Lieu promu', lieuPromu?.nomCourt ?? '—'],
+                      ['Période', `${jour(a.debut)} → ${jour(a.fin)}`],
+                    ]}
+                    alerte={Object.values(erreursInfos).some(Boolean) ? 'Champs obligatoires à compléter' : undefined}
+                    bouton="Modifier les textes"
+                    onOuvrir={() => setEtape(2)}
+                  />
+                  <SectionRecap
+                    icone="cube"
+                    titre="Animation 3D (studio)"
+                    lignes={[
+                      ['Modèle', fichierModele?.nomOriginal ?? (anim.modeleUrl ? 'modèle d’un spectacle' : 'aucun')],
+                      ['Animations', (fichierModele?.clips?.length ?? 0) > 1 ? (anim.clipIndice === undefined ? 'toutes fusionnées' : 'une seule') : (fichierModele?.clips?.length ?? 0) === 1 ? '1' : 'aucune'],
+                      ['Son', etat.fichiers.find((f) => f.id === anim.sonId)?.nomOriginal ?? 'aucun'],
+                      ['Statut', anim.statut === 'PUBLIEE' ? 'active' : anim.statut === 'BROUILLON' ? (publiee ? 'désactivée' : 'activée à la publication') : anim.statut === 'SUSPENDUE' ? 'suspendue' : 'retirée'],
+                    ]}
+                    alerte={alerteAnim ?? undefined}
+                    bouton={alerteAnim ? 'Corriger l’animation' : 'Ouvrir le studio 3D'}
+                    onOuvrir={() => setEtape(3)}
+                  />
+                  <SectionRecap
+                    icone="qr"
+                    titre="QR code"
+                    lignes={[
+                      ['Taille imprimée', `${cm(qrCm)} cm`],
+                      ['Fond blanc', qr.fond ? 'oui' : 'non'],
+                    ]}
+                    alerte={qrTropPetit ? `QR code trop petit (minimum ${QR_MIN_CM} cm)` : undefined}
+                    bouton="Placer le QR code"
+                    onOuvrir={() => setEtape(4)}
+                  />
+                </div>
                 <div className="recap-formulaire">
                   <fieldset className="bloc-recap">
                     <legend>
@@ -1286,8 +1385,21 @@ function Editeur({ id }: { id?: string }) {
 
           {/* Barre d'actions collée en bas du formulaire : toujours visible, rien ne la recouvre. */}
           <div className="pied-editeur">
-            <button type="button" className="btn btn-fantome" onClick={() => (etape === 1 ? navigate('/backoffice/affiches') : setEtape(etape - 1))}>
-              {etape === 1 ? (
+            {!creation && etape < 5 ? (
+              <>
+                <button type="button" className="btn btn-fantome" onClick={revenirAuRecap}>
+                  <Icone nom="gauche" taille={15} /> Récapitulatif
+                </button>
+                <div className="pied-droite">
+                  <button type="button" className="btn btn-primaire" onClick={revenirAuRecap}>
+                    <Icone nom="check" taille={15} /> Valider et revenir au récapitulatif
+                  </button>
+                </div>
+              </>
+            ) : (
+            <>
+            <button type="button" className="btn btn-fantome" onClick={() => (etape === 1 || !creation ? navigate('/backoffice/affiches') : setEtape(etape - 1))}>
+              {etape === 1 || !creation ? (
                 'Annuler'
               ) : (
                 <>
@@ -1306,6 +1418,8 @@ function Editeur({ id }: { id?: string }) {
                 </button>
               )}
             </div>
+            </>
+            )}
           </div>
         </div>
 

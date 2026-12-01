@@ -54,6 +54,8 @@ async function preparer(u: Utilisateur, d: DonneesAffiche) {
   if (!animAffiche) throw new ErreurApi(400, 'Animation de l’affiche introuvable.')
   if (u.role !== 'AGENT' && animAffiche.proprietaire_id !== u.compteId && animAffiche.type !== 'LIEU') throw interdit('Cette animation appartient à un autre partenaire.')
   if (!lieu) throw new ErreurApi(400, 'Lieu promu introuvable.')
+  // Un partenaire place son affiche sur un lieu validé, ou sur un lieu qu'il propose lui-même.
+  if (u.role !== 'AGENT' && lieu.validation !== 'VALIDE' && lieu.proprietaire_id !== u.compteId) throw interdit('Ce lieu n’est pas encore validé par la mairie.')
   if (d.animationLieuId && (!animLieu || animLieu.type !== 'LIEU' || animLieu.lieu_id !== d.lieuId))
     throw new ErreurApi(400, 'Le spectacle mis en avant doit être une animation du lieu promu.')
   return {
@@ -147,8 +149,15 @@ routesAffiches.post('/:id/publier', async (req, res) => {
   if (!publiable(c)) throw conflit('Les 4 conditions de publication ne sont pas réunies.', c)
   verifierQrImprime(a)
   if (a.statut === 'SUSPENDUE' || a.statut === 'RETIREE') throw conflit('Contenu suspendu ou retiré par la mairie.')
+  const lieu = await prisma.lieu.findUnique({ where: { id: a.lieu_id }, select: { nom: true, validation: true } })
+  if (lieu && lieu.validation !== 'VALIDE') throw conflit(`Le lieu « ${lieu.nom} » attend la validation de la mairie : proposez-le, puis publiez l’affiche une fois le lieu validé.`)
   await prisma.$transaction(async (tx) => {
     await tx.affiche.update({ where: { id: a.id }, data: { statut: 'PUBLIEE', modifie_le: new Date() } })
+    // L'animation propre à l'affiche, restée en brouillon, est activée avec elle (sinon le QR code la refuse).
+    await tx.animation.updateMany({
+      where: { id: a.animation_affiche_id, type: 'AFFICHE', proprietaire_id: a.proprietaire_id, statut: 'BROUILLON' },
+      data: { statut: 'PUBLIEE', modifie_le: new Date() },
+    })
     await journaliser(auteur(req), 'PUBLICATION', 'Affiche', a.id, a.nom, undefined, tx)
   })
   res.json(await repondre(a.id))

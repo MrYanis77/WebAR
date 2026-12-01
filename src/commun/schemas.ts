@@ -18,20 +18,109 @@ const texteLibre = (max: number) =>
 
 export const zTexte3 = z.object({ fr: texte(5000), en: z.string().max(5000).default(''), de: z.string().max(5000).default('') })
 
+/**
+ * Mot de passe sécurisé (audit du 01/12) : 12 caractères au moins, avec une minuscule, une majuscule,
+ * un chiffre et un caractère spécial. Les mêmes règles s'affichent, cochées une à une, dans les formulaires.
+ */
+export const REGLES_MOT_DE_PASSE: { libelle: string; test: (m: string) => boolean }[] = [
+  { libelle: '12 caractères minimum', test: (m) => m.length >= 12 },
+  { libelle: 'Une minuscule', test: (m) => /[a-zà-ÿ]/.test(m) },
+  { libelle: 'Une majuscule', test: (m) => /[A-ZÀ-Ý]/.test(m) },
+  { libelle: 'Un chiffre', test: (m) => /\d/.test(m) },
+  { libelle: 'Un caractère spécial (! ? - _ @ # …)', test: (m) => /[^A-Za-zÀ-ÿ0-9]/.test(m) },
+]
+export const motDePasseSecurise = (m: string) => REGLES_MOT_DE_PASSE.every((r) => r.test(m))
+export const zMotDePasse = z
+  .string()
+  .max(200)
+  .refine(motDePasseSecurise, 'Mot de passe trop faible : 12 caractères minimum, avec une minuscule, une majuscule, un chiffre et un caractère spécial.')
+
+/**
+ * Numéro de téléphone français, saisi après l'indicatif +33 (fixe ou mobile, 0 initial facultatif).
+ * Renvoie le numéro au format international « +33 6 12 34 56 78 », ou null s'il est invalide.
+ */
+export function normaliserTelephone(saisie: string): string | null {
+  let n = saisie.replace(/[\s.\-()]/g, '')
+  if (n.startsWith('+33')) n = n.slice(3)
+  else if (n.startsWith('0033')) n = n.slice(4)
+  if (n.startsWith('0')) n = n.slice(1)
+  if (!/^[1-9]\d{8}$/.test(n)) return null
+  return `+33 ${n[0]} ${n.slice(1).replace(/(\d{2})(?=\d)/g, '$1 ')}`
+}
+/** Téléphone facultatif : vide ou numéro français valide (enregistré au format +33). */
+export const zTelephone = z
+  .string()
+  .trim()
+  .max(25)
+  .optional()
+  .transform((t, ctx) => {
+    if (!t) return undefined
+    const n = normaliserTelephone(t)
+    if (!n) {
+      ctx.addIssue({ code: 'custom', message: 'Numéro de téléphone invalide : 9 chiffres après +33 (ex. 6 12 34 56 78).' })
+      return z.NEVER
+    }
+    return n
+  })
+
+export const zEmail = z.string().trim().toLowerCase().email('Adresse e-mail invalide').max(255)
+
 export const schemaInscription = z.object({
   nomStructure: texte(150),
   secteur: z.enum(SECTEURS as [string, ...string[]]),
   adresse: texte(255),
   contactNom: texte(100),
-  contactTelephone: z.string().trim().max(20).optional(),
-  email: z.string().trim().toLowerCase().email('Adresse e-mail invalide').max(255),
-  motDePasse: z.string().min(12, '12 caractères minimum').max(200),
+  contactTelephone: zTelephone,
+  email: zEmail,
+  motDePasse: zMotDePasse,
   rgpd: z.literal(true),
   altcha: z.string().min(10, 'Vérification anti-robot manquante'),
 })
 
+/** Mot de passe oublié : adresse du compte (la réponse est la même que le compte existe ou non). */
+export const schemaMotDePasseOublie = z.object({ email: zEmail })
+/** Nouveau mot de passe choisi depuis le lien reçu par mail. */
+export const schemaReinitialisation = z.object({ jeton: z.string().trim().regex(/^[A-Za-z0-9_-]{32,64}$/, 'Lien invalide'), motDePasse: zMotDePasse })
+
+/** « Mon compte » : données modifiables par chacun (structure et secteur : partenaires seulement). */
+export const schemaMonCompte = z.object({
+  nom: texte(100),
+  email: zEmail,
+  nomStructure: z.string().trim().max(150).optional(),
+  secteur: z.string().trim().max(100).optional(),
+  adresse: z.string().trim().max(255).optional(),
+  contactTelephone: zTelephone,
+  /** Obligatoire pour changer d'adresse e-mail. */
+  motDePasseActuel: z.string().max(200).optional(),
+})
+export const schemaChangementMotDePasse = z.object({ motDePasseActuel: z.string().min(1, 'Mot de passe actuel obligatoire').max(200), nouveau: zMotDePasse })
+
+/**
+ * Compte créé ou modifié par un agent (page « Comptes ») : agent de la mairie ou partenaire. Sans mot de
+ * passe, la personne reçoit un lien par mail pour choisir le sien.
+ */
+export const schemaCompteAdmin = z
+  .object({
+    role: z.enum(['AGENT', 'PARTENAIRE']),
+    nom: texte(100),
+    email: zEmail,
+    statut: z.enum(['EN_ATTENTE', 'VERIFIE', 'REFUSE', 'SUSPENDU']).default('VERIFIE'),
+    motif: z.string().trim().max(500).optional(),
+    nomStructure: z.string().trim().max(150).optional(),
+    secteur: z.string().trim().max(100).optional(),
+    adresse: z.string().trim().max(255).optional(),
+    contactTelephone: zTelephone,
+    motDePasse: z.union([zMotDePasse, z.literal('')]).optional(),
+  })
+  .refine((c) => c.role === 'AGENT' || (c.nomStructure && c.secteur && c.adresse), { message: 'Structure, secteur et adresse obligatoires pour un partenaire', path: ['nomStructure'] })
+
+/** Décision d'un agent sur un spectacle proposé par un partenaire. */
+export const schemaValidationLieu = z
+  .object({ decision: z.enum(['VALIDE', 'REFUSE']), motif: z.string().trim().max(500).optional() })
+  .refine((d) => d.decision === 'VALIDE' || (d.motif && d.motif.length >= 5), { message: 'Un motif est obligatoire pour refuser (5 caractères minimum).', path: ['motif'] })
+
 export const schemaConnexion = z.object({
-  email: z.string().trim().toLowerCase().email().max(255),
+  email: zEmail,
   motDePasse: z.string().min(1).max(200),
 })
 

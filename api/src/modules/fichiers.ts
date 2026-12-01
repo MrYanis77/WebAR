@@ -47,7 +47,7 @@ routesFichiers.post('/', reception.single('fichier'), async (req, res) => {
     await rm(req.file.path, { force: true })
     throw e
   }
-  const usage = req.body?.usage === 'LIEU' && u.role === 'AGENT' ? 'LIEU' : 'AFFICHE'
+  const usage = req.body?.usage === 'LIEU' ? 'LIEU' : 'AFFICHE'
   const range = await rangerFichier(req.file)
   const f = await prisma.$transaction(async (tx) => {
     const cree = await tx.fichier.create({
@@ -101,7 +101,7 @@ routesFichiers.post('/assembler', valider(schemaAssemblage), async (req, res) =>
   const chemin = path.posix.join('3d', `${randomUUID()}.glb`)
   await mkdir(path.dirname(cheminAbsolu(chemin)), { recursive: true })
   await writeFile(cheminAbsolu(chemin), octets)
-  const usage = d.usage === 'LIEU' && u.role === 'AGENT' ? 'LIEU' : 'AFFICHE'
+  const usage = d.usage === 'LIEU' ? 'LIEU' : 'AFFICHE'
 
   if (cible) {
     // Remplacement : même fichier (même identifiant, mêmes animations, même dossier), nouveau contenu.
@@ -174,13 +174,11 @@ routesFichiers.patch('/:id/dossier', valider(schemaDossier), async (req, res) =>
  * modèle déjà utilisé par une animation de l'autre type garde son atelier.
  */
 routesFichiers.patch('/:id/usage', valider(schemaUsageModele), async (req, res) => {
-  const u = req.utilisateur!
   const usage = (req.body as { usage: 'AFFICHE' | 'LIEU' }).usage
   const f = await prisma.fichier.findUnique({ where: { id: idParam(req) } })
   if (!f) throw introuvable('Fichier introuvable.')
   verifierProprietaire(req, f.proprietaire_id)
   if (f.type !== 'MODELE_3D') throw new ErreurApi(400, 'Seul un modèle 3D s’associe à un atelier.')
-  if (usage === 'LIEU' && u.role !== 'AGENT') throw new ErreurApi(403, 'Les modèles spectacle sont réservés à la mairie.')
   if (f.usage_fichier === usage) return res.json(serialiserFichier(await prisma.fichier.findUniqueOrThrow({ where: { id: f.id }, include: { fichier_clip: true } }), await chargerProprietaires()))
   const autreType = await prisma.animation.count({ where: { modele_id: f.id, type: usage === 'LIEU' ? 'AFFICHE' : 'LIEU' } })
   if (autreType)

@@ -430,3 +430,47 @@ export async function executer(toast: { afficher: (m: string) => void }, action:
     return false
   }
 }
+
+/** Une partie du spectacle (ou de l'affiche) dans le récapitulatif : son résumé et le bouton de sa page. */
+export function SectionRecap({
+  icone,
+  titre,
+  lignes,
+  alerte,
+  bouton,
+  onOuvrir,
+}: {
+  icone: NomIcone
+  titre: string
+  lignes: [string, string][]
+  alerte?: string
+  bouton: string
+  onOuvrir: () => void
+}) {
+  return (
+    <section className={`section-recap ${alerte ? 'a-corriger' : ''}`}>
+      <span className="icone-section">
+        <Icone nom={icone} taille={20} />
+      </span>
+      <div>
+        <h3>{titre}</h3>
+        <dl>
+          {lignes.map(([dt, dd]) => (
+            <div key={dt}>
+              <dt>{dt} :</dt>
+              <dd>{dd}</dd>
+            </div>
+          ))}
+        </dl>
+        {alerte && (
+          <p className="alerte-section">
+            <Icone nom="alerte" taille={13} /> {alerte}
+          </p>
+        )}
+      </div>
+      <button type="button" className="btn btn-secondaire petit" onClick={onOuvrir}>
+        <Icone nom={icone === 'cube' ? 'cube' : 'crayon'} taille={13} /> {bouton}
+      </button>
+    </section>
+  )
+}

@@ -53,8 +53,9 @@ export default function StudioAssemblage({
   const [elements, setElements] = useState<Element[]>(() => (depart ? [{ cle: crypto.randomUUID(), fichier: depart, taille: 1 }] : []))
   const [selection, setSelection] = useState<string | null>(elements[0]?.cle ?? null)
   const [mode, setMode] = useState<'translate' | 'rotate'>('translate')
-  const [vue, setVue] = useState<VueCamera>('face')
-  const [humain, setHumain] = useState(true)
+  // Depuis un atelier : vue 3D et sans silhouette, pour retrouver d'emblée le modèle de la scène.
+  const [vue, setVue] = useState<VueCamera>(scene ? 'perspective' : 'face')
+  const [humain, setHumain] = useState(!scene)
   const [charges, setCharges] = useState(0)
   const [nom, setNom] = useState('')
   const [usage, setUsage] = useState<'AFFICHE' | 'LIEU'>(scene?.usage ?? depart?.usage ?? (agent ? 'LIEU' : 'AFFICHE'))
@@ -325,8 +326,12 @@ export default function StudioAssemblage({
     </label>
   )
 
+  // Depuis un atelier (« Ajouter un modèle à la scène ») : une fenêtre posée sur l'atelier, qui reste visible
+  // derrière, et non plus un écran qui remplaçait tout le back-office (audit : « redirection bizarre »).
   return createPortal(
-    <div className="atelier-3d studio-assemblage" role="dialog" aria-modal="true" aria-label={scene ? 'Ajouter des modèles à la scène' : 'Studio d’assemblage'}>
+    <>
+    {scene && <div className="voile-fenetre-scene" onClick={() => !envoi && onFermer()} aria-hidden="true" />}
+    <div className={`atelier-3d studio-assemblage ${scene ? 'fenetre-scene' : ''}`} role="dialog" aria-modal="true" aria-label={scene ? 'Ajouter des modèles à la scène' : 'Studio d’assemblage'}>
       <header className="atelier-tete">
         <div>
           <h2>
@@ -340,7 +345,13 @@ export default function StudioAssemblage({
         </div>
         <div className="atelier-actions">
           <button type="button" className="btn btn-fantome" onClick={onFermer} disabled={envoi}>
-            Annuler
+            {scene ? (
+              <>
+                <Icone nom="gauche" taille={15} /> Retour à l’atelier
+              </>
+            ) : (
+              'Annuler'
+            )}
           </button>
           {departModifiable ? (
             // Parti d'un modèle existant : on demande s'il faut le modifier ou en enregistrer une copie.
@@ -523,7 +534,8 @@ export default function StudioAssemblage({
           </div>
         </div>
       )}
-    </div>,
+    </div>
+    </>,
     document.body,
   )
 }
