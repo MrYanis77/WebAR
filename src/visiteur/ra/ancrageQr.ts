@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import * as THREE from 'three'
 import type { GeometrieAffiche } from '../../commun/impression'
 import type { PlacementQr } from '../../commun/types'
+import type { Pose } from './contenu3d'
 import type { DetailCible } from './moteur'
 
 /** Coins du QR code dans l'image de la caméra, en fractions (0 à 1, origine en haut à gauche). */
@@ -170,6 +171,49 @@ export function poseAfficheParQr(
     position: { x: centre.x, y: centre.y, z: centre.z },
     rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w },
     scale: g.hauteurCible * unite,
+  }
+}
+
+/** Lectures concordantes exigées avant de poser l'animation sur le QR code. */
+export const LECTURES_CONCORDANTES = 4
+/** Écart toléré entre deux lectures, en part de la taille du modèle. */
+const TOLERANCE_LECTURES = 0.12
+
+/**
+ * Pose stable tirée des dernières lectures du QR code : chaque lecture est un peu bruitée (coins à un
+ * pixel près, distance du SLAM), et recaler le modèle à chacune le faisait trembler. On attend
+ * LECTURES_CONCORDANTES lectures proches de leur médiane, puis on pose leur moyenne une seule fois.
+ * Renvoie null tant que les lectures ne concordent pas.
+ */
+export function poseConcordante(lectures: Pose[]): Pose | null {
+  const recentes = lectures.slice(-8)
+  if (recentes.length < LECTURES_CONCORDANTES) return null
+  const mediane = (f: (p: Pose) => number) => {
+    const v = recentes.map(f).sort((a, b) => a - b)
+    return v[Math.floor(v.length / 2)]
+  }
+  const centre = new THREE.Vector3(mediane((p) => p.position.x), mediane((p) => p.position.y), mediane((p) => p.position.z))
+  const taille = mediane((p) => p.taille)
+  const proches = recentes.filter(
+    (p) => p.position.distanceTo(centre) < TOLERANCE_LECTURES * taille && Math.abs(p.taille - taille) < TOLERANCE_LECTURES * taille,
+  )
+  if (proches.length < LECTURES_CONCORDANTES) return null
+  const position = proches.reduce((s, p) => s.add(p.position), new THREE.Vector3()).divideScalar(proches.length)
+  // Moyenne des orientations (rotations autour de la verticale, très proches) : somme normalisée.
+  const ref = proches[0].rotation
+  const somme = new THREE.Vector4()
+  for (const { rotation: q } of proches) {
+    const s = q.dot(ref) < 0 ? -1 : 1
+    somme.x += q.x * s
+    somme.y += q.y * s
+    somme.z += q.z * s
+    somme.w += q.w * s
+  }
+  somme.normalize()
+  return {
+    position,
+    rotation: new THREE.Quaternion(somme.x, somme.y, somme.z, somme.w),
+    taille: proches.reduce((s, p) => s + p.taille, 0) / proches.length,
   }
 }
 

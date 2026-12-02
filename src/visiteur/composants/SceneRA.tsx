@@ -12,7 +12,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import * as THREE from 'three'
 import type { GeometrieAffiche } from '../../commun/impression'
 import type { Animation, CibleImage, PlacementGps, PlacementQr } from '../../commun/types'
-import { creerDetecteurCoins, instantaneCamera, modulesQrAffiche, poseAfficheParQr, type DetecteurCoins } from '../ra/ancrageQr'
+import { creerDetecteurCoins, instantaneCamera, modulesQrAffiche, poseAfficheParQr, poseConcordante, type DetecteurCoins } from '../ra/ancrageQr'
 import { SuiviGps, type MesureGpsRA, type PoseAncree } from '../ra/ancrageGps'
 import { suivreCap } from '../ra/boussole'
 import {
@@ -119,6 +119,11 @@ const SEUIL_SOMBRE = -0.55
 
 /** Intervalle entre deux vérifications de la direction de l'animation et deux mesures de diagnostic. */
 const INTERVALLE_VERIFICATION_MS = 500
+
+/** Deux poses assez proches pour ne pas déplacer le modèle (moins de 10 % de sa taille, moins de 6°). */
+function procheDe(a: Pose, b: Pose) {
+  return a.position.distanceTo(b.position) < 0.1 * a.taille && Math.abs(a.taille - b.taille) < 0.1 * a.taille && a.rotation.angleTo(b.rotation) < 0.1
+}
 
 /** Hauteur du sol dans le repère SLAM : la caméra y démarre à 1,6 m (voir onStart). */
 const SOL_SLAM_Y = 0
@@ -355,7 +360,11 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       ancreeSurCible = true
       const premiere = e.recherche
       e.recherche = false
-      poser(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current), !premiere)
+      const pose = poseSurCible(detail, reglageRef.current, hauteurCibleRef.current)
+      // Recalage continu : les petites variations de la reconnaissance (bruit d'une image à l'autre)
+      // sont ignorées, sinon le modèle tremble. Seul un vrai décalage (dérive du SLAM) le recale.
+      if (!premiere && e.pose && procheDe(e.pose, pose)) return
+      poser(pose, !premiere)
       if (nouvelle || premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
     }
 
@@ -372,11 +381,13 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     let detecteurQr: Promise<DetecteurCoins> | null = null
     let minuteurQr = 0
     let lectureQrLancee = false
-    let posesQr = 0
+    /** Lectures successives du QR code (poses du modèle), et pose définitive une fois posée. */
+    const lecturesQr: Pose[] = []
+    let qrFige = false
     const lireQr = async () => {
       minuteurQr = 0
       const infos = qrRef.current
-      if (annule || !infos || mode !== 'affiche' || ancreeSurCible) return
+      if (annule || !infos || mode !== 'affiche' || ancreeSurCible || qrFige) return
       const camera = e.camera
       const video = videoMoteur
       // Suivi de l'environnement établi : avant, la pose de la caméra n'est pas fiable.
@@ -396,18 +407,23 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
             }
             const detail = poseAfficheParQr(lu.coins, vue, infos.placement, infos.geometrie, modules, distanceSlam)
             if (detail) {
-              const premiere = e.recherche
-              e.recherche = false
-              poser(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current), !premiere)
-              posesQr++
-              if (premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
+              lecturesQr.push(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current))
+              const stable = poseConcordante(lecturesQr)
+              if (stable) {
+                // Pose moyenne posée une seule fois : le SLAM la garde ensuite fixe dans le décor.
+                const premiere = e.recherche
+                e.recherche = false
+                poser(stable, !premiere)
+                qrFige = true
+                if (premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
+              }
             }
           }
         } catch {
           /* image illisible : nouvel essai à la lecture suivante */
         }
       }
-      if (!annule && !ancreeSurCible) minuteurQr = window.setTimeout(() => void lireQr(), posesQr ? 1000 : 300)
+      if (!annule && !ancreeSurCible && !qrFige) minuteurQr = window.setTimeout(() => void lireQr(), 150)
     }
 
     /** Mesures pour le panneau de diagnostic : flux de la caméra, champ de vue, suivi, place du modèle. */
@@ -470,16 +486,13 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
         camera.position.set(0, 1.6, 0)
         xr8.XrController.updateCameraProjectionMatrix({ origin: camera.position, facing: camera.quaternion })
         e.camera = camera
-        // Ombre portée sur le sol réel : le modèle paraît posé dans le décor, pas collé sur l'image.
-        const eclairage = eclairer(scene, renderer, { ombres: true })
+        // Pas d'ombre portée sous les modèles (demande du 02/12).
+        const eclairage = eclairer(scene, renderer)
         e.eclairage = eclairage
         chargerGlb(animation.modeleUrl!, renderer)
           .then((gltf) => {
             if (annule) return
             const modele = new ModeleAnime(gltf, animation)
-            modele.racine.traverse((o) => {
-              if ((o as THREE.Mesh).isMesh) o.castShadow = true
-            })
             eclairage.regler(modele.luminosite)
             scene.add(modele.racine)
             e.modele = modele

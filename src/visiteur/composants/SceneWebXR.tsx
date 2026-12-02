@@ -255,7 +255,8 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
     renderer.xr.setReferenceSpaceType('local')
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 5000)
-    const eclairage = eclairer(scene, renderer, { ombres: true })
+    // Pas d'ombre portée sous les modèles (demande du 02/12).
+    const eclairage = eclairer(scene, renderer)
     e.eclairage = eclairage
     document.documentElement.classList.add('ra-webxr')
     // Diagnostic : colonne lumineuse à l'emplacement du modèle, dessinée par-dessus tout (sans texture ni
@@ -275,9 +276,6 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
         .then((gltf) => {
           if (annule) return
           const modele = new ModeleAnime(gltf, animation)
-          modele.racine.traverse((o) => {
-            if ((o as THREE.Mesh).isMesh) o.castShadow = true
-          })
           eclairage.regler(modele.luminosite)
           scene.add(modele.racine)
           e.modele = modele
