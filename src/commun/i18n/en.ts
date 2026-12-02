@@ -371,6 +371,11 @@ const en: Record<CleTexte, string> = {
   'lieu.voirDates': 'See the dates',
   'ra.moteurIndisponible': 'Simple preview: without motion sensors, the show does not stay in place in your surroundings.',
   'ra.reactiverRA': 'Turn on',
+  'ra.quickLook': 'View in AR on iPhone',
+  'ra.quickLookPreparation': 'Preparing the 3D model…',
+  'ra.quickLookNoteSpectacle': 'Appears in front of you, not at its spot on site',
+  'ra.quickLookNoteAffiche': 'Appears in front of you, not on the poster',
+  'ra.quickLookErreur': 'This 3D model cannot open in AR on iPhone.',
 }
 
 export default en

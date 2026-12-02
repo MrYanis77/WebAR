@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DELAI_AFFICHE_NON_RECONNUE_S, PLACEMENT_LIEU_DEFAUT } from '../../commun/constantes'
+import { DELAI_AFFICHE_NON_RECONNUE_S, PLACEMENT_LIEU_DEFAUT, REGLAGE_AFFICHE_RA_DEFAUT } from '../../commun/constantes'
 import { aProximite, capVers, dansZone as estDansZone, distanceM, margeZoneM } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
@@ -12,6 +12,7 @@ import { geometrieAffiche } from '../../commun/impression'
 import { useCamera, useLuminosite } from '../hooks/capteurs'
 import { appareilMobile } from '../ra/moteur'
 import { demanderCapteursMouvement } from '../ra/boussole'
+import { ouvrirQuickLook, preparerUsdz, quickLookDisponible } from '../ra/quickLook'
 import { partagerPhoto, photoAnimation } from '../services/photo'
 import { useDonneesPubliques } from '../donneesPubliques'
 import { arreterSon, couperSon, estMuet, jouerFichier } from '../services/son'
@@ -516,6 +517,31 @@ export function VueRA({
     [affiche?.format, affiche?.image],
   )
 
+  // iPhone / iPad (Safari, sans WebXR AR) : AR Quick Look, la réalité augmentée d'iOS. Le USDZ est créé
+  // dans le téléphone à partir du GLB dès l'ouverture de la vue, pour que le bouton l'ouvre aussitôt.
+  // Sur Android, quickLookDisponible() est faux : rien n'est affiché ni téléchargé (WebXR, 8th Wall).
+  const quickLook = quickLookDisponible() && !!animation.modeleUrl
+  const tailleQuickLookM =
+    mode === 'monument'
+      ? tailleSpectacleM
+      : (animation.reglageAffiche?.taille ?? REGLAGE_AFFICHE_RA_DEFAUT.taille) * (geometrieImprimee ?? geometrieAffiche('A3')).hauteurCible
+  const [usdz, setUsdz] = useState<Blob | 'erreur' | null>(null)
+  useEffect(() => {
+    if (!quickLook) return
+    let actif = true
+    setUsdz(null)
+    preparerUsdz(animation, tailleQuickLookM).then(
+      (fichier) => actif && setUsdz(fichier),
+      (erreur: unknown) => {
+        console.warn('Quick Look : conversion du modèle impossible', erreur)
+        if (actif) setUsdz('erreur')
+      },
+    )
+    return () => {
+      actif = false
+    }
+  }, [quickLook, animation, tailleQuickLookM])
+
   // ---------------------------------------------------------------- rendu
 
   const flux_ = (
@@ -638,6 +664,23 @@ export function VueRA({
 
   const puces = (
     <div className="puces-ra">
+      {quickLook && (
+        <span className="puce-quicklook">
+          {usdz === 'erreur' ? (
+            t('ra.quickLookErreur')
+          ) : (
+            <>
+              <button type="button" disabled={!usdz} aria-busy={!usdz} aria-describedby="note-quicklook" onClick={() => usdz && ouvrirQuickLook(usdz, animation.titre)}>
+                <Icone nom="cube" taille={14} /> {usdz ? t('ra.quickLook') : t('ra.quickLookPreparation')}
+              </button>
+              {/* Quick Look pose le modèle sur le sol devant le visiteur : ni à sa place de l'atelier, ni sur l'affiche. */}
+              <small id="note-quicklook" className="note-quicklook">
+                {mode === 'monument' ? t('ra.quickLookNoteSpectacle') : t('ra.quickLookNoteAffiche')}
+              </small>
+            </>
+          )}
+        </span>
+      )}
       {mode === 'monument' && enAnimation && nomPartenaire && (
         <span className="puce-partenaire">
           <Icone nom="utilisateurs" taille={12} /> {t('ra.spectaclePartenaire', { nom: nomPartenaire })}
