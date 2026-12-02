@@ -12,7 +12,17 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import * as THREE from 'three'
 import type { GeometrieAffiche } from '../../commun/impression'
 import type { Animation, CibleImage, PlacementGps, PlacementQr } from '../../commun/types'
-import { creerDetecteurCoins, instantaneCamera, modulesQrAffiche, poseAfficheParQr, poseConcordante, type DetecteurCoins } from '../ra/ancrageQr'
+import {
+  creerDetecteurCoins,
+  instantaneCamera,
+  mesurerQr,
+  modulesQrAffiche,
+  pointMedian,
+  poseAfficheQr,
+  triangulerQr,
+  type DetecteurCoins,
+  type MesureQr,
+} from '../ra/ancrageQr'
 import { SuiviGps, type MesureGpsRA, type PoseAncree } from '../ra/ancrageGps'
 import { suivreCap } from '../ra/boussole'
 import {
@@ -119,6 +129,9 @@ const SEUIL_SOMBRE = -0.55
 
 /** Intervalle entre deux vérifications de la direction de l'animation et deux mesures de diagnostic. */
 const INTERVALLE_VERIFICATION_MS = 500
+
+/** Affiche posée sur son QR code : durée pendant laquelle sa distance est encore affinée. */
+const DUREE_AFFINAGE_QR_MS = 20000
 
 /** Deux poses assez proches pour ne pas déplacer le modèle (moins de 10 % de sa taille, moins de 6°). */
 function procheDe(a: Pose, b: Pose) {
@@ -259,7 +272,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       etat.current.recherche = false
       etat.current.spectacleEnAttente = null
       etat.current.suivi.abandonner()
-      poser(poseDevant(camera, mode === 'monument' ? 2 : 1))
+      poser(poseDevant(camera, mode === 'monument' ? 2 : 1, etat.current.modele?.boiteUnite()))
       return true
     },
     poserDansZone,
@@ -376,13 +389,17 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     let videoMoteur: HTMLVideoElement | null = null
 
     // Affiche : lecture continue de son QR code dans l'image de la caméra (ra/ancrageQr.ts). L'animation
-    // est posée sur l'affiche dès que le QR code est lu, puis recalée tant qu'il reste visible, même si
-    // l'affiche entière n'est jamais reconnue (vue en partie, projetée, délavée).
+    // est posée sur l'affiche dès que quelques lectures concordent, même si l'affiche entière n'est jamais
+    // reconnue (vue en partie, projetée, délavée). La lecture continue ensuite pour mesurer la vraie
+    // distance du mur : posée trop près ou trop loin, l'animation glissait sur l'affiche dès que le
+    // téléphone bougeait. Une fois la distance confirmée, elle ne bouge plus.
     let detecteurQr: Promise<DetecteurCoins> | null = null
     let minuteurQr = 0
     let lectureQrLancee = false
-    /** Lectures successives du QR code (poses du modèle), et pose définitive une fois posée. */
-    const lecturesQr: Pose[] = []
+    const mesuresQr: MesureQr[] = []
+    /** Points de l'environnement (SLAM) trouvés sous le centre du QR code. */
+    const pointsSlamQr: THREE.Vector3[] = []
+    let premierePoseQr = 0
     let qrFige = false
     const lireQr = async () => {
       minuteurQr = 0
@@ -405,17 +422,31 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
               const d = points.map((p) => vue.position.distanceTo(new THREE.Vector3(p.position.x, p.position.y, p.position.z))).sort((a, b) => a - b)
               return d.length ? d[Math.floor(d.length / 2)] : null
             }
-            const detail = poseAfficheParQr(lu.coins, vue, infos.placement, infos.geometrie, modules, distanceSlam)
-            if (detail) {
-              lecturesQr.push(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current))
-              const stable = poseConcordante(lecturesQr)
+            const mesure = mesurerQr(lu.coins, vue, infos.placement, infos.geometrie, modules, distanceSlam)
+            if (mesure) {
+              mesuresQr.push(mesure)
+              if (mesuresQr.length > 60) mesuresQr.shift()
+              if (mesure.distanceSlam) pointsSlamQr.push(mesure.origine.clone().addScaledVector(mesure.direction, mesure.distanceSlam))
+              if (pointsSlamQr.length > 30) pointsSlamQr.shift()
+              // Profondeur : triangulation depuis plusieurs points de vue (la plus sûre), sinon points de
+              // l'environnement sous le QR code, sinon taille imprimée de l'affiche.
+              const slam = pointsSlamQr.length >= 3 ? pointMedian(pointsSlamQr) : null
+              const triangule = triangulerQr(mesuresQr, slam ? slam.distanceTo(mesure.origine) : mesure.distanceImprimee)
+              const affiche = poseAfficheQr(mesuresQr, triangule ?? slam, infos.placement, infos.geometrie, modules)
+              const stable = affiche && poseSurCible(affiche, reglageRef.current, hauteurCibleRef.current)
               if (stable) {
-                // Pose moyenne posée une seule fois : le SLAM la garde ensuite fixe dans le décor.
-                const premiere = e.recherche
-                e.recherche = false
-                poser(stable, !premiere)
-                qrFige = true
-                if (premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
+                if (e.recherche) {
+                  e.recherche = false
+                  poser(stable)
+                  premierePoseQr = performance.now()
+                  signaler.current({ type: 'cible-trouvee', nom: 'qr' })
+                } else if (!e.pose || !procheDe(e.pose, stable)) {
+                  // Recalage en douceur, seulement si la place a vraiment changé (pas de tremblement).
+                  poser(stable, true)
+                  premierePoseQr ||= performance.now()
+                }
+                // Distance confirmée par la triangulation : place définitive, le SLAM la garde fixe.
+                if (triangule) qrFige = true
               }
             }
           }
@@ -423,6 +454,8 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
           /* image illisible : nouvel essai à la lecture suivante */
         }
       }
+      // Visiteur immobile (pas de triangulation possible) : la place est gardée 20 s après la première pose.
+      if (premierePoseQr && performance.now() - premierePoseQr > DUREE_AFFINAGE_QR_MS) qrFige = true
       if (!annule && !ancreeSurCible && !qrFige) minuteurQr = window.setTimeout(() => void lireQr(), 150)
     }
 

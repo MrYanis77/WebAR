@@ -129,6 +129,24 @@ export { reglagesComplets }
  * à y = 0 ; `racine` reçoit la pose (échelle = taille voulue). `tailleReelle` garde les dimensions du
  * fichier (mètres) au lieu de les ramener à 1 : utilisé par l'atelier 3D.
  */
+/**
+ * Clips jouables ensemble sans se contredire. Quand plusieurs animations pilotent la même propriété du
+ * même nœud (un squelette avec « Marche » et « Repos », ou l'animation combinée qui les réunit),
+ * Three.js fait chaque image la moyenne des deux poses : le modèle tremble et saute à chaque boucle.
+ * Chaque propriété n'est gardée que dans la première animation qui la pilote.
+ */
+export function clipsSansConflit(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
+  const pilotees = new Set<string>()
+  const resultat: THREE.AnimationClip[] = []
+  for (const clip of clips) {
+    const pistes = clip.tracks.filter((p) => !pilotees.has(p.name))
+    for (const p of pistes) pilotees.add(p.name)
+    if (!pistes.length) continue
+    resultat.push(pistes.length === clip.tracks.length ? clip : new THREE.AnimationClip(clip.name, clip.duration, pistes, clip.blendMode))
+  }
+  return resultat
+}
+
 export class ModeleAnime {
   readonly racine = new THREE.Group()
   private readonly apparition = new THREE.Group()
@@ -186,7 +204,7 @@ export class ModeleAnime {
     const combinee = clips.find((c) => c.name === NOM_ANIMATION_COMBINEE)
     const actives = clips.filter((c, i) => c.name !== NOM_ANIMATION_COMBINEE && !inactifs.includes(i))
     const aJouer = choisi ? [choisi] : inactifs.length ? actives : combinee ? [combinee] : clips
-    this.actions = aJouer.map((clip) => {
+    this.actions = clipsSansConflit(aJouer).map((clip) => {
       const action = melangeur.clipAction(clip)
       if (this.uneFois) {
         action.setLoop(THREE.LoopOnce, 1)
@@ -296,7 +314,7 @@ export class ModeleAnime {
     this.melangeur.stopAllAction()
     const clips = this.gltf.animations
     const aJouer = indice === null ? clips.filter((c) => c.name !== NOM_ANIMATION_COMBINEE) : [clips[indice]].filter(Boolean)
-    this.actions = aJouer.map((c) => this.melangeur!.clipAction(c))
+    this.actions = clipsSansConflit(aJouer).map((c) => this.melangeur!.clipAction(c))
     if (this.racine.visible) for (const a of this.actions) a.reset().play()
   }
 
@@ -430,15 +448,27 @@ function regardHorizontal(camera: THREE.Camera): THREE.Vector3 {
 const HAUTEUR_REGARD_M = 1.6
 
 /**
- * Pose devant le visiteur, posée au sol comme un objet réel (et non plus à hauteur des yeux, collée à
- * l'écran) : assez loin pour être vue en entier, elle grandit ou rapetisse quand il s'approche ou
- * recule, et il peut en faire le tour (affiche non reconnue, aperçu hors du lieu).
+ * Pose devant le visiteur, au centre de ce que vise la caméra (affiche non reconnue, « Afficher
+ * l'animation devant moi ») : le modèle est debout, face à lui, à la distance où il tient en entier dans
+ * l'image, puis reste à cette place dans le décor (il grandit quand on s'approche, on peut en faire le
+ * tour). Avant, il était posé au sol à 1,8 m : téléphone tenu vers un mur, il restait sous l'image.
+ * `boite` : boîte du modèle à l'échelle 1 (ModeleAnime.boiteUnite), pour centrer le modèle lui-même.
  */
-export function poseDevant(camera: THREE.Camera, taille = 1): Pose {
+export function poseDevant(camera: THREE.Camera, taille = 1, boite: THREE.Box3 = BOITE_UNITE): Pose {
   const regard = regardHorizontal(camera)
-  const position = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(regard, Math.max(1.8, taille * 1.5))
-  position.y -= HAUTEUR_REGARD_M
-  return { position, rotation: debout(regard.clone().negate()), taille }
+  const visee = camera.getWorldDirection(new THREE.Vector3())
+  // Champ réel de la caméra, lu dans sa matrice de projection (le moteur la règle sans mettre fov à jour).
+  const p = camera.projectionMatrix.elements
+  const tanV = p[5] > 0 ? 1 / p[5] : Math.tan(Math.PI / 6)
+  const tanH = p[0] > 0 ? 1 / p[0] : tanV * 0.75
+  const dimensions = boite.getSize(new THREE.Vector3()).multiplyScalar(taille)
+  // Le modèle occupe au plus 60 % de la hauteur et de la largeur de l'image.
+  const distance = Math.max(1.2, dimensions.y / (2 * tanV * 0.6), Math.max(dimensions.x, dimensions.z) / (2 * tanH * 0.6))
+  const rotation = debout(regard.clone().negate())
+  // Centre de la boîte du modèle sur la ligne de visée.
+  const centreModele = boite.getCenter(new THREE.Vector3()).multiplyScalar(taille).applyQuaternion(rotation)
+  const position = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(visee, distance).sub(centreModele)
+  return { position, rotation, taille }
 }
 
 /** Champ de vue réellement visible à l'écran : demi-angles vertical et horizontal, en degrés. */

@@ -8,7 +8,6 @@ import QRCode from 'qrcode'
 import * as THREE from 'three'
 import type { GeometrieAffiche } from '../../commun/impression'
 import type { PlacementQr } from '../../commun/types'
-import type { Pose } from './contenu3d'
 import type { DetailCible } from './moteur'
 
 /** Coins du QR code dans l'image de la caméra, en fractions (0 à 1, origine en haut à gauche). */
@@ -112,20 +111,35 @@ function rayon(vue: VueCamera, [u, v]: [number, number]): THREE.Vector3 {
   return p.sub(vue.position).normalize()
 }
 
+/** Une lecture du QR code : ligne de visée de son centre, orientation et taille apparente de l'affiche. */
+export interface MesureQr {
+  /** Position de la caméra et direction du centre du QR code (repère de la scène). */
+  origine: THREE.Vector3
+  direction: THREE.Vector3
+  /** Axes de l'affiche : vers sa droite, et sa normale (vers le visiteur). */
+  droite: THREE.Vector3
+  normale: THREE.Vector3
+  /** Côté du QR code divisé par sa distance (taille apparente, indépendante de l'échelle). */
+  tailleAngulaire: number
+  /** Distance du centre du QR code s'il avait sa taille imprimée. */
+  distanceImprimee: number
+  /** Distance mesurée par le SLAM (points de l'environnement sous le QR code), si plausible. */
+  distanceSlam: number | null
+}
+
 /**
- * Pose de l'affiche (même forme qu'une cible reconnue par 8th Wall : centre, orientation, hauteur de la
- * cible en unités de la scène) à partir des coins de son QR code. `distanceMesuree` : distance réelle du
- * centre du QR code (test de collision du SLAM), sinon la taille imprimée de l'affiche fixe la distance.
- * Renvoie null si les coins ne forment pas un carré vu de face plausible.
+ * Lecture des coins du QR code : le carré donne le plan et l'orientation de l'affiche ; seule la distance
+ * reste inconnue (un QR code deux fois plus grand deux fois plus loin donne la même image). Renvoie null
+ * si les coins ne forment pas un carré vu de face plausible.
  */
-export function poseAfficheParQr(
+export function mesurerQr(
   coins: [number, number][],
   vue: VueCamera,
   placement: PlacementQr,
   g: GeometrieAffiche,
   modules: number,
   distanceMesuree?: (centre: [number, number]) => number | null,
-): DetailCible | null {
+): MesureQr | null {
   const r = coins.map((c) => rayon(vue, c))
   // Les coins d'un carré forment un parallélogramme : Q0 + Q2 = Q1 + Q3, avec Qi = ti · ri.
   // t0 = 1 : système linéaire 3 × 3 qui donne la forme du carré à un facteur d'échelle près.
@@ -142,28 +156,131 @@ export function poseAfficheParQr(
 
   const droite = q[1].clone().sub(q[0]).add(q[2].clone().sub(q[3])).normalize()
   const bas = q[3].clone().sub(q[0]).add(q[2].clone().sub(q[1])).normalize()
-  const normale = droite.clone().cross(bas.clone().negate()).normalize()
-  const haut = normale.clone().cross(droite).normalize()
+  const normale = droite.clone().cross(bas.negate()).normalize()
   const centreQr = q.reduce((s, x) => s.add(x), new THREE.Vector3()).multiplyScalar(0.25)
   // Face imprimée tournée vers la caméra, sinon les coins sont dans le désordre.
   if (normale.dot(centreQr) >= 0) return null
 
-  const carre = carreQrSurAffiche(placement, g, modules)
-  // Échelle : distance mesurée par le SLAM si elle est plausible (affiche projetée, agrandie…),
-  // sinon taille imprimée du QR code (unités de la scène proches du mètre).
-  let k = carre.cote / coteMoyen
+  // Ligne de visée et taille apparente lues directement sur les coins (angles entre leurs rayons) : bien
+  // moins sensibles au bruit que le carré reconstruit en 3D. Côté le plus long des deux directions :
+  // une affiche vue de biais raccourcit l'autre.
+  const direction = r.reduce((s, x) => s.add(x), new THREE.Vector3()).normalize()
+  const angle = (i: number, j: number) => r[i].angleTo(r[j])
+  const tailleAngulaire = Math.max((angle(0, 1) + angle(3, 2)) / 2, (angle(0, 3) + angle(1, 2)) / 2)
+  if (!(tailleAngulaire > 0) || coteMoyen <= 0) return null
+  const distanceImprimee = carreQrSurAffiche(placement, g, modules).cote / tailleAngulaire
   const centreImage: [number, number] = [(coins[0][0] + coins[2][0]) / 2, (coins[0][1] + coins[2][1]) / 2]
-  const mesuree = distanceMesuree?.(centreImage)
-  if (mesuree) {
-    const kMesure = mesuree / centreQr.length()
-    if (kMesure / k > 0.25 && kMesure / k < 8) k = kMesure
+  const mesuree = distanceMesuree?.(centreImage) ?? null
+  return {
+    origine: vue.position.clone(),
+    direction,
+    droite,
+    normale,
+    tailleAngulaire,
+    distanceImprimee,
+    // Distance du SLAM gardée seulement si elle est plausible (affiche projetée, agrandie…).
+    distanceSlam: mesuree && mesuree / distanceImprimee > 0.25 && mesuree / distanceImprimee < 8 ? mesuree : null,
   }
-  const unite = (coteMoyen * k) / carre.cote // unités de la scène par mètre d'affiche
+}
+
+/**
+ * Point du centre du QR code vu depuis plusieurs endroits : point le plus proche de toutes les lignes de
+ * visée (moindres carrés). Il ne dépend que des positions de la caméra suivies par le SLAM, donc il est
+ * exact quelle que soit la taille réelle de l'affiche. Renvoie null tant que le visiteur ne s'est pas assez
+ * déplacé (moins de BASE_TRIANGULATION de la distance) : la profondeur serait trop imprécise.
+ */
+export const BASE_TRIANGULATION = 0.12
+export function triangulerQr(mesures: Pick<MesureQr, 'origine' | 'direction'>[], distanceApprochee: number): THREE.Vector3 | null {
+  if (mesures.length < 6) return null
+  let base = 0
+  for (const a of mesures) for (const b of mesures) base = Math.max(base, a.origine.distanceTo(b.origine))
+  if (base < BASE_TRIANGULATION * distanceApprochee) return null
+  // Somme des (I − d·dᵀ) et des (I − d·dᵀ)·o (matrice symétrique).
+  const a = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  const b = new THREE.Vector3()
+  for (const { origine: o, direction: d } of mesures) {
+    const m = [1 - d.x * d.x, -d.x * d.y, -d.x * d.z, -d.y * d.x, 1 - d.y * d.y, -d.y * d.z, -d.z * d.x, -d.z * d.y, 1 - d.z * d.z]
+    for (let i = 0; i < 9; i++) a[i] += m[i]
+    b.x += m[0] * o.x + m[1] * o.y + m[2] * o.z
+    b.y += m[3] * o.x + m[4] * o.y + m[5] * o.z
+    b.z += m[6] * o.x + m[7] * o.y + m[8] * o.z
+  }
+  const matrice = new THREE.Matrix3().fromArray(a)
+  if (Math.abs(matrice.determinant()) < 1e-9) return null
+  const point = b.applyMatrix3(matrice.invert())
+  // Point devant la caméra, à une distance plausible.
+  const dernier = mesures[mesures.length - 1]
+  const distance = point.clone().sub(dernier.origine).dot(dernier.direction)
+  return distance > 0.25 * distanceApprochee && distance < 8 * distanceApprochee ? point : null
+}
+
+/** Point médian (coordonnée par coordonnée) : insensible aux quelques points aberrants. */
+export function pointMedian(points: THREE.Vector3[]): THREE.Vector3 {
+  const mediane = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)]
+  return new THREE.Vector3(mediane(points.map((p) => p.x)), mediane(points.map((p) => p.y)), mediane(points.map((p) => p.z)))
+}
+
+/** Lectures réunies pour une pose : chacune est un peu bruitée (coins lus au pixel près). */
+export const LECTURES_POSE = 6
+/** Écart d'orientation au-delà duquel une lecture est écartée (reflet, coin mal lu). */
+const ECART_ORIENTATION_MAX = (12 * Math.PI) / 180
+
+/**
+ * Pose de l'affiche (même forme qu'une cible reconnue par 8th Wall : centre, orientation, hauteur de la
+ * cible en unités de la scène) tirée des dernières lectures du QR code. Chaque lecture d'un QR code de
+ * quelques dizaines de pixels a une orientation imprécise ; la pose réunit donc LECTURES_POSE lectures
+ * (orientations moyennées sans les lectures aberrantes, centre médian). Affiche à peu près verticale
+ * (au mur) : elle est redressée à la verticale exacte, ce qui supprime le bruit de tangage et de roulis.
+ * `reference` : point du centre du QR code connu (triangulation, SLAM), sinon la taille imprimée fixe la
+ * distance de chaque lecture. Renvoie null s'il n'y a pas assez de lectures concordantes.
+ */
+export function poseAfficheQr(
+  mesures: MesureQr[],
+  reference: THREE.Vector3 | null,
+  placement: PlacementQr,
+  g: GeometrieAffiche,
+  modules: number,
+): DetailCible | null {
+  const recentes = mesures.slice(-LECTURES_POSE * 2)
+  if (recentes.length < LECTURES_POSE) return null
+  // Orientation : normale médiane, puis moyenne des lectures proches d'elle. QR code trop petit dans
+  // l'image (orientations qui ne concordent pas) : l'affiche est supposée face au visiteur, au mur.
+  const normaleMediane = pointMedian(recentes.map((m) => m.normale)).normalize()
+  const concordantes = recentes.filter((m) => m.normale.angleTo(normaleMediane) < ECART_ORIENTATION_MAX)
+  // Orientation lue gardée seulement si les trois quarts des lectures concordent (sinon la pose
+  // basculerait d'une orientation à l'autre).
+  const orientationLue = concordantes.length >= Math.max(LECTURES_POSE, recentes.length * 0.75)
+  const proches = orientationLue ? concordantes : recentes
+  const normale = orientationLue
+    ? proches.reduce((s, m) => s.add(m.normale), new THREE.Vector3()).normalize()
+    : proches.reduce((s, m) => s.sub(m.direction), new THREE.Vector3()).setY(0).normalize()
+  let droite = proches.reduce((s, m) => s.add(m.droite), new THREE.Vector3())
+  if (!orientationLue || Math.abs(normale.y) < 0.5) {
+    // Affiche au mur : verticale exacte (normale horizontale, haut de l'affiche vers le haut).
+    normale.setY(0).normalize()
+    droite = new THREE.Vector3(0, 1, 0).cross(normale).normalize()
+  } else droite.addScaledVector(normale, -droite.dot(normale)).normalize()
+  const haut = normale.clone().cross(droite).normalize()
+
+  // Centre du QR code et unités de la scène par mètre d'affiche, lecture par lecture puis médiane.
+  const carre = carreQrSurAffiche(placement, g, modules)
+  const centres: THREE.Vector3[] = []
+  const unites: number[] = []
+  for (const m of proches) {
+    const distance = reference ? reference.clone().sub(m.origine).dot(m.direction) : m.distanceImprimee
+    if (!(distance > 0)) continue
+    centres.push(m.origine.clone().addScaledVector(m.direction, distance))
+    unites.push((m.tailleAngulaire * distance) / carre.cote)
+  }
+  if (centres.length < LECTURES_POSE) return null
+  const centreQr = reference ?? pointMedian(centres)
+  const unite = unites.sort((a, b) => a - b)[Math.floor(unites.length / 2)]
 
   // Centre de l'affiche depuis le centre du QR code (x vers la droite, y vers le haut de l'affiche).
-  const dx = (g.imageL / 2 - carre.centreX) * unite
-  const dy = (carre.centreY - g.imageH / 2) * unite
-  const centre = centreQr.multiplyScalar(k).add(vue.position).addScaledVector(droite, dx).addScaledVector(haut, dy)
+  const centre = centreQr
+    .clone()
+    .addScaledVector(droite, (g.imageL / 2 - carre.centreX) * unite)
+    .addScaledVector(haut, (carre.centreY - g.imageH / 2) * unite)
   const rotation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(droite, haut, normale))
   return {
     name: 'qr',
@@ -171,49 +288,6 @@ export function poseAfficheParQr(
     position: { x: centre.x, y: centre.y, z: centre.z },
     rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w },
     scale: g.hauteurCible * unite,
-  }
-}
-
-/** Lectures concordantes exigées avant de poser l'animation sur le QR code. */
-export const LECTURES_CONCORDANTES = 4
-/** Écart toléré entre deux lectures, en part de la taille du modèle. */
-const TOLERANCE_LECTURES = 0.12
-
-/**
- * Pose stable tirée des dernières lectures du QR code : chaque lecture est un peu bruitée (coins à un
- * pixel près, distance du SLAM), et recaler le modèle à chacune le faisait trembler. On attend
- * LECTURES_CONCORDANTES lectures proches de leur médiane, puis on pose leur moyenne une seule fois.
- * Renvoie null tant que les lectures ne concordent pas.
- */
-export function poseConcordante(lectures: Pose[]): Pose | null {
-  const recentes = lectures.slice(-8)
-  if (recentes.length < LECTURES_CONCORDANTES) return null
-  const mediane = (f: (p: Pose) => number) => {
-    const v = recentes.map(f).sort((a, b) => a - b)
-    return v[Math.floor(v.length / 2)]
-  }
-  const centre = new THREE.Vector3(mediane((p) => p.position.x), mediane((p) => p.position.y), mediane((p) => p.position.z))
-  const taille = mediane((p) => p.taille)
-  const proches = recentes.filter(
-    (p) => p.position.distanceTo(centre) < TOLERANCE_LECTURES * taille && Math.abs(p.taille - taille) < TOLERANCE_LECTURES * taille,
-  )
-  if (proches.length < LECTURES_CONCORDANTES) return null
-  const position = proches.reduce((s, p) => s.add(p.position), new THREE.Vector3()).divideScalar(proches.length)
-  // Moyenne des orientations (rotations autour de la verticale, très proches) : somme normalisée.
-  const ref = proches[0].rotation
-  const somme = new THREE.Vector4()
-  for (const { rotation: q } of proches) {
-    const s = q.dot(ref) < 0 ? -1 : 1
-    somme.x += q.x * s
-    somme.y += q.y * s
-    somme.z += q.z * s
-    somme.w += q.w * s
-  }
-  somme.normalize()
-  return {
-    position,
-    rotation: new THREE.Quaternion(somme.x, somme.y, somme.z, somme.w),
-    taille: proches.reduce((s, p) => s + p.taille, 0) / proches.length,
   }
 }
 
