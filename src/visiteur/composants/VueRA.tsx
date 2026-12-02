@@ -510,6 +510,11 @@ export function VueRA({
     )
 
   const enAnimation = phase === 'detecte' || phase === 'fin'
+  // Affiche imprimée (format, image) : taille de la cible et place du QR code sur l'affiche.
+  const geometrieImprimee = useMemo(
+    () => (affiche?.image ? geometrieAffiche(affiche.format, affiche.image.largeur, affiche.image.hauteur) : undefined),
+    [affiche?.format, affiche?.image],
+  )
 
   // ---------------------------------------------------------------- rendu
 
@@ -533,7 +538,8 @@ export function VueRA({
             animation={animation}
             cibles={cibles}
             mode={mode}
-            hauteurCibleM={affiche?.image ? geometrieAffiche(affiche.format, affiche.image.largeur, affiche.image.hauteur).hauteurCible : undefined}
+            hauteurCibleM={geometrieImprimee?.hauteurCible}
+            qr={affiche && geometrieImprimee ? { code: affiche.codeQr, placement: affiche.qr ?? QR_DEFAUT, geometrie: geometrieImprimee } : undefined}
             recherche={phase === 'recherche' || phase === 'echec'}
             cycle={cycle}
             zoom={zoom}

@@ -52,6 +52,8 @@ export interface Xr8 {
     configure(options: { imageTargetData?: CibleImage[]; disableWorldTracking?: boolean; enableLighting?: boolean; scale?: 'responsive' | 'absolute' }): void
     updateCameraProjectionMatrix(options: { origin: THREE.Vector3; facing: THREE.Quaternion }): void
     recenter(): void
+    /** Points de l'environnement (SLAM) sous un point de l'image, en fractions (0 à 1) de la caméra. */
+    hitTest?(x: number, y: number, types?: ('FEATURE_POINT' | 'ESTIMATED_SURFACE' | 'DETECTED_SURFACE')[]): { position: { x: number; y: number; z: number }; distance: number }[]
   }
   CanvasScreenshot: {
     pipelineModule(): ModuleOpaque

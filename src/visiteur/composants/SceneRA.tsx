@@ -10,7 +10,9 @@
 // Chargé seulement à l'ouverture de la caméra (import dynamique depuis VueRA).
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import * as THREE from 'three'
-import type { Animation, CibleImage, PlacementGps } from '../../commun/types'
+import type { GeometrieAffiche } from '../../commun/impression'
+import type { Animation, CibleImage, PlacementGps, PlacementQr } from '../../commun/types'
+import { creerDetecteurCoins, instantaneCamera, modulesQrAffiche, poseAfficheParQr, type DetecteurCoins } from '../ra/ancrageQr'
 import { SuiviGps, type MesureGpsRA, type PoseAncree } from '../ra/ancrageGps'
 import { suivreCap } from '../ra/boussole'
 import {
@@ -89,6 +91,11 @@ interface Props {
   reglage?: ReglageAffiche
   /** Hauteur réelle (m) de la cible imprimée : échelle du déplacement de l'animation autour de l'affiche. */
   hauteurCibleM?: number
+  /**
+   * Affiche : son QR code (code, placement sur l'affiche, géométrie imprimée). Lu dans l'image de la
+   * caméra, il pose l'animation sur l'affiche même quand l'image entière n'est pas reconnue (ra/ancrageQr.ts).
+   */
+  qr?: { code: string; placement: PlacementQr; geometrie: GeometrieAffiche }
   /** Recherche (re)lancée : l'animation est retirée jusqu'à la prochaine reconnaissance. */
   recherche: boolean
   /** Relance : l'animation repart du début, à la même place. */
@@ -116,7 +123,7 @@ const INTERVALLE_VERIFICATION_MS = 500
 /** Hauteur du sol dans le repère SLAM : la caméra y démarre à 1,6 m (voir onStart). */
 const SOL_SLAM_Y = 0
 
-export default function SceneRA({ animation, cibles, mode, reglage = animation.reglageAffiche ?? REGLAGE_AFFICHE_DEFAUT, hauteurCibleM, recherche, cycle, zoom, gps = null, commandes, onEvenement }: Props) {
+export default function SceneRA({ animation, cibles, mode, reglage = animation.reglageAffiche ?? REGLAGE_AFFICHE_DEFAUT, hauteurCibleM, qr, recherche, cycle, zoom, gps = null, commandes, onEvenement }: Props) {
   const gpsRef = useRef(gps)
   gpsRef.current = gps
   const hauteurCibleRef = useRef(hauteurCibleM)
@@ -130,6 +137,8 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
   signaler.current = onEvenement
   const reglageRef = useRef(reglage)
   reglageRef.current = reglage
+  const qrRef = useRef(qr)
+  qrRef.current = qr
 
   // État partagé entre le pipeline du moteur (hors React) et les commandes.
   const etat = useRef<{
@@ -337,10 +346,13 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     const observateur = new ResizeObserver(redimensionner)
     observateur.observe(boite)
 
+    /** Affiche reconnue par 8th Wall : plus précise que le QR code, qui cesse alors d'être suivi. */
+    let ancreeSurCible = false
     const surCible = (detail: DetailCible, nouvelle: boolean) => {
       if (!cibles.some((c) => c.name === detail.name)) return
       // Pendant une recherche, ou pour recaler l'animation déjà posée sur cette cible.
       if (!e.recherche && !e.modele?.visible && !e.attente) return
+      ancreeSurCible = true
       const premiere = e.recherche
       e.recherche = false
       poser(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current), !premiere)
@@ -353,6 +365,50 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     let dernierSombre = false
     let horloge = performance.now()
     let videoMoteur: HTMLVideoElement | null = null
+
+    // Affiche : lecture continue de son QR code dans l'image de la caméra (ra/ancrageQr.ts). L'animation
+    // est posée sur l'affiche dès que le QR code est lu, puis recalée tant qu'il reste visible, même si
+    // l'affiche entière n'est jamais reconnue (vue en partie, projetée, délavée).
+    let detecteurQr: Promise<DetecteurCoins> | null = null
+    let minuteurQr = 0
+    let lectureQrLancee = false
+    let posesQr = 0
+    const lireQr = async () => {
+      minuteurQr = 0
+      const infos = qrRef.current
+      if (annule || !infos || mode !== 'affiche' || ancreeSurCible) return
+      const camera = e.camera
+      const video = videoMoteur
+      // Suivi de l'environnement établi : avant, la pose de la caméra n'est pas fiable.
+      if (camera && video && video.readyState >= 2 && dernierSuivi && (e.recherche || e.modele?.visible || e.attente)) {
+        try {
+          detecteurQr ??= creerDetecteurCoins()
+          const detecter = await detecteurQr
+          const vue = instantaneCamera(camera)
+          const lu = await detecter(video)
+          const modules = lu && modulesQrAffiche(lu.texte, infos.code)
+          if (lu && modules && !annule && !ancreeSurCible) {
+            // Distance réelle du QR code mesurée par le SLAM (affiche projetée ou d'un autre format).
+            const distanceSlam = ([u, v]: [number, number]) => {
+              const points = e.xr8?.XrController.hitTest?.(u, v, ['FEATURE_POINT']) ?? []
+              const d = points.map((p) => vue.position.distanceTo(new THREE.Vector3(p.position.x, p.position.y, p.position.z))).sort((a, b) => a - b)
+              return d.length ? d[Math.floor(d.length / 2)] : null
+            }
+            const detail = poseAfficheParQr(lu.coins, vue, infos.placement, infos.geometrie, modules, distanceSlam)
+            if (detail) {
+              const premiere = e.recherche
+              e.recherche = false
+              poser(poseSurCible(detail, reglageRef.current, hauteurCibleRef.current), !premiere)
+              posesQr++
+              if (premiere) signaler.current({ type: 'cible-trouvee', nom: detail.name })
+            }
+          }
+        } catch {
+          /* image illisible : nouvel essai à la lecture suivante */
+        }
+      }
+      if (!annule && !ancreeSurCible) minuteurQr = window.setTimeout(() => void lireQr(), posesQr ? 1000 : 300)
+    }
 
     /** Mesures pour le panneau de diagnostic : flux de la caméra, champ de vue, suivi, place du modèle. */
     const diagnostiquer = (camera: THREE.PerspectiveCamera, suiviNormal: boolean, raison?: string) => {
@@ -496,6 +552,10 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
             videoMoteur = video
             surTailleVideo(video.videoWidth, video.videoHeight)
           }
+          if (!lectureQrLancee) {
+            lectureQrLancee = true
+            void lireQr()
+          }
           signaler.current({ type: 'camera' })
         }
         if (status === 'failed') signaler.current(reason === 'DENY_CAMERA' ? { type: 'camera-refusee' } : { type: 'erreur', message: reason ?? 'camera' })
@@ -544,6 +604,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
 
     return () => {
       annule = true
+      window.clearTimeout(minuteurQr)
       arreterBoussole()
       e.suivi.abandonner()
       observateur.disconnect()
