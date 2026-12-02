@@ -370,11 +370,6 @@ const fr = {
   'lieu.voirDates': 'Voir les dates',
   'ra.moteurIndisponible': 'Aperçu simple : sans les capteurs de mouvement, le spectacle ne reste pas en place dans le décor.',
   'ra.reactiverRA': 'Activer',
-  'ra.quickLook': 'Voir en RA sur iPhone',
-  'ra.quickLookPreparation': 'Préparation du modèle 3D…',
-  'ra.quickLookNoteSpectacle': 'S’affiche devant vous, pas à sa place sur le lieu',
-  'ra.quickLookNoteAffiche': 'S’affiche devant vous, pas sur l’affiche',
-  'ra.quickLookErreur': 'Ce modèle 3D ne peut pas s’ouvrir en RA sur iPhone.',
 } as const
 
 export type CleTexte = keyof typeof fr

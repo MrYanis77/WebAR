@@ -532,6 +532,8 @@ export class SuiviGps {
   /** Instant de la dernière mesure GPS intégrée (chaque mesure ne l'est qu'une fois). */
   private derniereMesureGps: number | null = null
   private placement: PlacementGps | null = null
+  /** Repli devant le visiteur déjà signalé pour ce placement (boussole absente ou GPS imprécis). */
+  private repliFait = false
   /** Cap géographique de la face avant, figé à la première pose d'un modèle « face au visiteur ». */
   private orientationFigee: number | undefined
   private debut = 0
@@ -564,11 +566,19 @@ export class SuiviGps {
    * assez précise après DELAI_GPS_PRECIS_MS. La scène pose alors le spectacle devant le visiteur.
    */
   repli(maintenant: number): 'boussole' | 'gps' | null {
-    if (!this.placement || this.derniere) return null
+    if (!this.placement || this.derniere || this.repliFait) return null
     const attente = maintenant - this.debut
-    if (!this.ancrage.boussole && attente > DELAI_BOUSSOLE_MS) return 'boussole'
-    if (attente > DELAI_GPS_PRECIS_MS) return 'gps'
-    return null
+    const raison = !this.ancrage.boussole && attente > DELAI_BOUSSOLE_MS ? 'boussole' : attente > DELAI_GPS_PRECIS_MS ? 'gps' : null
+    // Signalé une seule fois : le placement GPS reste demandé. La scène pose le spectacle devant le
+    // visiteur en attendant, puis l'envoie à ses coordonnées dès que la boussole et le GPS le permettent
+    // (avant, le repli était définitif : le spectacle restait devant le visiteur toute la séance).
+    if (raison) this.repliFait = true
+    return raison
+  }
+
+  /** Spectacle posé devant le visiteur en attendant la première pose GPS (repli provisoire). */
+  get enRepli(): boolean {
+    return this.repliFait && !!this.placement && !this.derniere
   }
 
   /**
@@ -576,8 +586,11 @@ export class SuiviGps {
    * du suivi). Si la boussole n'a encore aucune mesure retenue (caméra jamais immobile), la plus récente
    * sert, avec un faible poids.
    */
-  placer(placement: PlacementGps, maintenant: number, regard: THREE.Vector3) {
+  placer(placement: PlacementGps, maintenant: number, regard: THREE.Vector3, dejaPose = false) {
     this.placement = placement
+    // dejaPose : le modèle est déjà visible (posé devant le visiteur) ; il y reste jusqu'à la première
+    // pose GPS, qu'il rejoint alors d'un coup (comme après un repli).
+    this.repliFait = dejaPose
     this.orientationFigee = undefined
     this.debut = maintenant
     this.dernierCalcul = -Infinity
@@ -591,6 +604,7 @@ export class SuiviGps {
   /** Le modèle n'est plus posé par GPS (posé devant le visiteur, ou retiré) ; les mesures continuent. */
   abandonner() {
     this.placement = null
+    this.repliFait = false
     this.derniere = null
     this.stabilisation.arreter()
   }

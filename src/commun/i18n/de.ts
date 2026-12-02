@@ -371,11 +371,6 @@ const de: Record<CleTexte, string> = {
   'lieu.voirDates': 'Termine ansehen',
   'ra.moteurIndisponible': 'Einfache Vorschau: Ohne Bewegungssensoren bleibt die Show nicht an ihrem Platz.',
   'ra.reactiverRA': 'Aktivieren',
-  'ra.quickLook': 'In AR auf dem iPhone ansehen',
-  'ra.quickLookPreparation': '3D-Modell wird vorbereitet…',
-  'ra.quickLookNoteSpectacle': 'Erscheint vor Ihnen, nicht an ihrem Ort',
-  'ra.quickLookNoteAffiche': 'Erscheint vor Ihnen, nicht auf dem Plakat',
-  'ra.quickLookErreur': 'Dieses 3D-Modell lässt sich auf dem iPhone nicht in AR öffnen.',
 }
 
 export default de

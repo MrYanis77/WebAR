@@ -60,8 +60,10 @@ export type EvenementScene =
   | { type: 'session-terminee' }
   /** Mesures techniques (panneau de diagnostic, adresse avec ?diag). */
   | { type: 'diagnostic'; infos: Record<string, string> }
-  /** Placement GPS impossible (boussole absente) : le spectacle a été posé devant le visiteur. */
+  /** Placement GPS pas encore possible (boussole absente, GPS imprécis) : spectacle posé devant le visiteur en attendant. */
   | { type: 'pose-devant' }
+  /** Spectacle (posé devant le visiteur en attendant) arrivé à ses coordonnées de l'atelier. */
+  | { type: 'pose-gps' }
 
 export type CoteDirection = 'gauche' | 'droite' | 'haut' | 'bas'
 
@@ -198,6 +200,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     e.solY = solY
     if (!e.modele) {
       e.attente = pose
+      e.spectacleEnAttente = null // une pose précise remplace la pose provisoire en attente
       return
     }
     const deja = e.modele.visible
@@ -224,12 +227,13 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
   }
 
   /** Spectacle cadré devant le visiteur (voir CommandesScene.poserDansZone). */
-  function poserDansZone(spectacle: SpectacleZone): boolean {
+  function poserDansZone(spectacle: SpectacleZone, garderGps = false): boolean {
     const e = etat.current
     const camera = e.camera
     if (!camera) return false
     e.recherche = false
-    e.suivi.abandonner()
+    // garderGps : pose provisoire, le placement GPS reste demandé (voir SuiviGps.repli).
+    if (!garderGps) e.suivi.abandonner()
     if (!e.modele) {
       // Modèle en chargement : il sera cadré devant le visiteur, là où il regardera à ce moment-là.
       e.spectacleEnAttente = spectacle
@@ -256,7 +260,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
     e.spectacleEnAttente = null
     e.attente = null
     // Le modèle apparaît à la première estimation (GPS + nord), calculée à l'image suivante.
-    e.suivi.placer(placement, performance.now(), camera.getWorldDirection(new THREE.Vector3()))
+    e.suivi.placer(placement, performance.now(), camera.getWorldDirection(new THREE.Vector3()), !!e.modele?.visible)
     return true
   }
 
@@ -275,7 +279,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
       poser(poseDevant(camera, mode === 'monument' ? 2 : 1, etat.current.modele?.boiteUnite()))
       return true
     },
-    poserDansZone,
+    poserDansZone: (spectacle: SpectacleZone) => poserDansZone(spectacle),
     poserGps,
     async photo() {
       const xr8 = etat.current.xr8
@@ -529,7 +533,7 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
             eclairage.regler(modele.luminosite)
             scene.add(modele.racine)
             e.modele = modele
-            if (e.spectacleEnAttente) poserDansZone(e.spectacleEnAttente)
+            if (e.spectacleEnAttente) poserDansZone(e.spectacleEnAttente, e.suivi.enRepli) // pose provisoire : le GPS reste demandé
             else if (e.attente) {
               const pose = e.attente
               e.attente = null
@@ -555,12 +559,18 @@ export default function SceneRA({ animation, cibles, mode, reglage = animation.r
         // Ancrage géographique : mesures du GPS et de la boussole associées à la pose de la caméra, puis
         // pose du spectacle à ses coordonnées (première pose, recalage net seulement).
         if (mode === 'monument' && e.camera) {
+          const provisoire = e.suivi.enRepli
           const ancree = e.suivi.image(maintenant, e.camera.getWorldPosition(positionCamera), e.camera.getWorldDirection(regardCamera), gpsRef.current)
           const enAttente = e.suivi.placementCourant
-          if (ancree) poserAncre(ancree)
+          if (ancree && provisoire) {
+            // Posé devant le visiteur en attendant : il rejoint d'un coup sa place de l'atelier.
+            poser(ancree, false, ancree.solY)
+            signaler.current({ type: 'pose-gps' })
+          } else if (ancree) poserAncre(ancree)
           else if (enAttente && e.suivi.repli(maintenant)) {
-            // Boussole absente, ou GPS trop imprécis : le spectacle est posé devant le visiteur.
-            poserDansZone({ tailleM: enAttente.tailleM, hauteurM: enAttente.hauteurM })
+            // Boussole absente, ou GPS encore trop imprécis : le spectacle est posé devant le visiteur en
+            // attendant ; le suivi continue et l'enverra à ses coordonnées dès qu'il le pourra.
+            poserDansZone({ tailleM: enAttente.tailleM, hauteurM: enAttente.hauteurM }, true)
             signaler.current({ type: 'pose-devant' })
           }
         }

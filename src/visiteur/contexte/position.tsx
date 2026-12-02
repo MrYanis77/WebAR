@@ -42,6 +42,11 @@ interface ContextePosition {
   simulee: boolean
   /** Demande la position réelle (et quitte la position simulée de démonstration). */
   demander: () => void
+  /**
+   * Demande une mesure GPS fraîche, précise, tout de suite : immobile, le téléphone n'en envoie presque
+   * plus par le suivi (watchPosition). Utilisé par la réalité augmentée en attendant une position précise.
+   */
+  rafraichir: () => void
   simuler: (c: Coordonnees | null) => void
 }
 
@@ -150,6 +155,22 @@ export function FournisseurPosition({ children }: { children: ReactNode }) {
 
   useEffect(() => arreter, [arreter])
 
+  const enCours = useRef(false)
+  const rafraichir = useCallback(() => {
+    if (enCours.current || surveillance.current === null || !('geolocation' in navigator)) return
+    enCours.current = true
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        enCours.current = false
+        recevoir(p)
+      },
+      () => {
+        enCours.current = false
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 },
+    )
+  }, [recevoir])
+
   const valeur = useMemo<ContextePosition>(
     () => ({
       etat: simulee ? 'accorde' : etat,
@@ -159,9 +180,10 @@ export function FournisseurPosition({ children }: { children: ReactNode }) {
       approximative: !simulee && approximative,
       simulee: !!simulee,
       demander,
+      rafraichir,
       simuler: setSimulee,
     }),
-    [etat, coords, precisionM, mesure, approximative, simulee, demander],
+    [etat, coords, precisionM, mesure, approximative, simulee, demander, rafraichir],
   )
 
   return <Contexte.Provider value={valeur}>{children}</Contexte.Provider>

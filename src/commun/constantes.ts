@@ -5,8 +5,9 @@ export const VERSION_CHARTE = '1.0'
 
 export const RAYON_PAR_DEFAUT_M = 50
 /**
- * Sans reconnaissance dans ce délai, l'animation de l'affiche est posée devant le visiteur (le QR code
- * scanné suffit) ; elle se cale sur l'affiche si celle-ci est reconnue ensuite (section 4.2).
+ * Sans reconnaissance dans ce délai, « Affiche non reconnue » : conseils et bouton « Afficher l'animation
+ * devant moi ». L'animation n'est plus posée d'office devant le visiteur ; la recherche continue et elle se
+ * pose sur l'affiche dès que celle-ci est reconnue (section 4.2).
  */
 export const DELAI_AFFICHE_NON_RECONNUE_S = 8
 /**

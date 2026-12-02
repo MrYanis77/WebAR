@@ -123,6 +123,7 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
     e.solY = solY
     if (!e.modele) {
       e.attente = pose
+      e.spectacleEnAttente = null // une pose précise remplace la pose provisoire en attente
       return
     }
     const deja = e.modele.visible
@@ -132,11 +133,12 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
   }
 
   /** Spectacle cadré devant le visiteur (voir CommandesScene.poserDansZone). */
-  function poserDansZone(spectacle: SpectacleZone): boolean {
+  function poserDansZone(spectacle: SpectacleZone, garderGps = false): boolean {
     const e = etat.current
     if (!e.prete) return false
     e.recherche = false
-    e.suivi.abandonner()
+    // garderGps : pose provisoire, le placement GPS reste demandé (voir SuiviGps.repli).
+    if (!garderGps) e.suivi.abandonner()
     if (!e.modele) {
       e.spectacleEnAttente = spectacle
       e.attente = null
@@ -156,7 +158,7 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
     e.spectacleEnAttente = null
     e.attente = null
     // Le modèle apparaît à la première estimation (GPS + nord), calculée à l'image suivante.
-    e.suivi.placer(placement, performance.now(), e.direction)
+    e.suivi.placer(placement, performance.now(), e.direction, !!e.modele?.visible)
     return true
   }
 
@@ -166,6 +168,7 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
     e.solY = pose.solY
     if (!e.modele) {
       e.attente = pose
+      e.spectacleEnAttente = null // une pose précise remplace la pose provisoire en attente
       return
     }
     if (!e.modele.visible) return poser(pose, pose.solY)
@@ -188,7 +191,7 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
       poser({ position, rotation, taille: 2 })
       return true
     },
-    poserDansZone,
+    poserDansZone: (spectacle: SpectacleZone) => poserDansZone(spectacle),
     poserGps,
     photo() {
       return new Promise<string | null>((resoudre) => {
@@ -279,7 +282,7 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
           eclairage.regler(modele.luminosite)
           scene.add(modele.racine)
           e.modele = modele
-          if (e.spectacleEnAttente) poserDansZone(e.spectacleEnAttente)
+          if (e.spectacleEnAttente) poserDansZone(e.spectacleEnAttente, e.suivi.enRepli) // pose provisoire : le GPS reste demandé
           else if (e.attente) {
             const pose = e.attente
             e.attente = null
@@ -452,12 +455,18 @@ export default function SceneWebXR({ session, animation, recherche, cycle, gps =
         }
         // Ancrage géographique : mesures du GPS et de la boussole associées à la pose du téléphone, puis
         // pose du spectacle à ses coordonnées (première pose, recalage net seulement).
+        const provisoire = e.suivi.enRepli
         const ancree = e.suivi.image(maintenant, e.position, e.direction, gpsRef.current)
         const enAttente = e.suivi.placementCourant
-        if (ancree) poserAncre(ancree)
+        if (ancree && provisoire) {
+          // Posé devant le visiteur en attendant : il rejoint d'un coup sa place de l'atelier.
+          poser(ancree, ancree.solY)
+          signaler.current({ type: 'pose-gps' })
+        } else if (ancree) poserAncre(ancree)
         else if (enAttente && e.suivi.repli(maintenant)) {
-          // Boussole absente, ou GPS trop imprécis : le spectacle est posé devant le visiteur.
-          poserDansZone({ tailleM: enAttente.tailleM, hauteurM: enAttente.hauteurM })
+          // Boussole absente, ou GPS encore trop imprécis : le spectacle est posé devant le visiteur en
+          // attendant ; le suivi continue et l'enverra à ses coordonnées dès qu'il le pourra.
+          poserDansZone({ tailleM: enAttente.tailleM, hauteurM: enAttente.hauteurM }, true)
           signaler.current({ type: 'pose-devant' })
         }
       }

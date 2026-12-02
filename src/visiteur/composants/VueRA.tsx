@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DELAI_AFFICHE_NON_RECONNUE_S, PLACEMENT_LIEU_DEFAUT, REGLAGE_AFFICHE_RA_DEFAUT } from '../../commun/constantes'
+import { DELAI_AFFICHE_NON_RECONNUE_S, PLACEMENT_LIEU_DEFAUT } from '../../commun/constantes'
 import { aProximite, capVers, dansZone as estDansZone, distanceM, margeZoneM } from '../../commun/geo'
 import { useLangue } from '../../commun/i18n'
 import { Icone } from '../../commun/Icone'
@@ -12,7 +12,6 @@ import { geometrieAffiche } from '../../commun/impression'
 import { useCamera, useLuminosite } from '../hooks/capteurs'
 import { appareilMobile } from '../ra/moteur'
 import { demanderCapteursMouvement } from '../ra/boussole'
-import { ouvrirQuickLook, preparerUsdz, quickLookDisponible } from '../ra/quickLook'
 import { partagerPhoto, photoAnimation } from '../services/photo'
 import { useDonneesPubliques } from '../donneesPubliques'
 import { arreterSon, couperSon, estMuet, jouerFichier } from '../services/son'
@@ -31,8 +30,6 @@ const ModeleSimule = lazy(() => import('./ModeleSimule'))
 
 /** Aperçu simulé (ordinateur, caméra refusée) : l'animation démarre sans reconnaissance. */
 const DELAI_SIMULATION_MS = 800
-/** Affiche sans cible de reconnaissance : l'animation est posée devant le visiteur. */
-const DELAI_SANS_CIBLE_MS = 1500
 /** Zoom maximal de l'affichage (agrandissement de l'image de la caméra). */
 const ZOOM_MAX = 4
 /**
@@ -40,6 +37,8 @@ const ZOOM_MAX = 4
  * (SLAM) démarre ; le spectacle est ensuite posé droit devant le visiteur.
  */
 const DELAI_APPARITION_MS = 1200
+/** Spectacle pas encore à ses coordonnées : intervalle entre deux demandes de position GPS fraîche. */
+const INTERVALLE_GPS_FRAIS_MS = 3000
 /** Spectacle en attente (caméra pas encore prête, visiteur qui entre dans la zone) : nouvel essai. */
 const INTERVALLE_ESSAI_MS = 1000
 /** Spectacle : durée d'affichage du titre (lieu, nom, catégorie) avant qu'il ne s'efface (audit du 01/12). */
@@ -253,8 +252,12 @@ export function VueRA({
           if (DIAGNOSTIC) setMesures(e.infos)
           break
         case 'pose-devant':
-          // Boussole absente : la scène a posé le spectacle devant le visiteur au lieu de ses coordonnées.
-          setPoseSpectacle('devant')
+          // Boussole absente ou GPS encore imprécis : la scène a posé le spectacle devant le visiteur en
+          // attendant ; elle l'enverra à ses coordonnées de l'atelier dès que possible.
+          setPoseSpectacle('attente-gps')
+          break
+        case 'pose-gps':
+          setPoseSpectacle('gps')
           break
       }
     },
@@ -276,7 +279,14 @@ export function VueRA({
   const tailleSpectacleM = placement.tailleM
   const hauteurSpectacleM = placement.hauteurM
   /** Le spectacle est posé à ses coordonnées GPS ou devant le visiteur ; null avant la pose. */
-  const [poseSpectacle, setPoseSpectacle] = useState<'gps' | 'devant' | null>(null)
+  /**
+   * Place du spectacle : à ses coordonnées (« gps »), devant le visiteur en attendant que le GPS et la
+   * boussole le permettent (« attente-gps »), ou devant lui (« devant » : hors de la zone selon le GPS, ou
+   * choisi par le visiteur) ; null avant la pose.
+   */
+  const [poseSpectacle, setPoseSpectacle] = useState<'gps' | 'attente-gps' | 'devant' | null>(null)
+  /** Le visiteur a demandé « Le voir devant moi » : le spectacle n'est plus renvoyé à ses coordonnées. */
+  const devantChoisi = useRef(false)
   const distance = position.coords ? distanceM(position.coords, lieu) : null
   const marge = margeZoneM(lieu.rayonM, position.precisionM)
   /**
@@ -348,27 +358,20 @@ export function VueRA({
       return () => window.clearTimeout(id)
     }
     if (!cameraPrete) return
-    // Affiche sans cible (visuel trop petit) : l'animation est posée devant le visiteur.
-    if (mode === 'affiche' && !cibles.length) {
-      const id = window.setTimeout(() => commandes.current?.poserDevant() && setPhase('detecte'), DELAI_SANS_CIBLE_MS)
-      return () => window.clearTimeout(id)
-    }
     // Spectacle : dans la zone, il apparaît de lui-même devant le visiteur (ou à son geste s'il se lance à
     // la main) ; hors de la zone, la carte d'invite indique où aller.
     if (mode === 'monument') {
       const id = window.setTimeout(() => (lancementAuto && faireApparaitre()) || setPhase('echec'), lancementAuto ? DELAI_APPARITION_MS : 600)
       return () => window.clearTimeout(id)
     }
-    // Affiche non reconnue dans le délai (affiche vue en partie, projetée, abîmée, à contre-jour…) : le QR
-    // code scanné prouve que le visiteur est devant elle, l'animation est donc posée devant lui sans
-    // qu'il ait à chercher un bouton. Le moteur continue de chercher l'affiche : s'il la reconnaît
-    // ensuite, l'animation vient se caler dessus. Caméra pas encore prête : conseils et bouton de repli.
-    const id = window.setTimeout(
-      () => setPhase(commandes.current?.poserDevant() ? 'detecte' : 'echec'),
-      DELAI_AFFICHE_NON_RECONNUE_S * 1000,
-    )
+    // Affiche : l'animation n'apparaît que posée SUR l'affiche, reconnue par 8th Wall (cible d'image) ou
+    // par son QR code (ra/ancrageQr.ts, aussi pour une affiche sans cible). Elle n'est plus posée d'office
+    // devant le visiteur au bout du délai (retours du 02/12 : « elle apparaît devant moi, pas sur
+    // l'affiche ») : conseils et boutons, et la recherche continue ; si l'affiche est reconnue ensuite,
+    // l'animation s'y pose. Le visiteur peut toujours choisir « Afficher l'animation devant moi ».
+    const id = window.setTimeout(() => setPhase('echec'), DELAI_AFFICHE_NON_RECONNUE_S * 1000)
     return () => window.clearTimeout(id)
-  }, [phase, cycle, moteur, cameraPrete, mode, cibles.length, exigeZone, lancementAuto, faireApparaitre])
+  }, [phase, cycle, moteur, cameraPrete, mode, exigeZone, lancementAuto, faireApparaitre])
 
   // Visiteur qui entre dans la zone pendant la séance, ou caméra pas encore prête : le spectacle apparaît
   // dès que possible, sans geste à faire (sauf spectacle à lancement manuel).
@@ -432,6 +435,26 @@ export function VueRA({
   }, [phase, cycle])
 
   useEffect(() => () => arreterSon(), [])
+
+  // Spectacle posé devant le visiteur parce que le GPS le plaçait hors de la zone (« Je suis déjà sur
+  // place ») : dès que le GPS le place dans la zone, il est envoyé à ses coordonnées de l'atelier. Avant,
+  // il restait devant le visiteur toute la séance.
+  useEffect(() => {
+    if (mode !== 'monument' || poseSpectacle !== 'devant' || devantChoisi.current || !zoneSelonGps) return
+    if (commandes.current?.poserGps(placement)) setPoseSpectacle('attente-gps')
+  }, [mode, poseSpectacle, zoneSelonGps, placement])
+
+  // Tant que le spectacle n'est pas à ses coordonnées, une position GPS fraîche est demandée toutes les
+  // 3 s : immobile, le téléphone n'en envoie presque plus, et le spectacle attendait une position assez
+  // précise (8 s) avant de se rabattre devant le visiteur. C'était la principale cause de lenteur.
+  const rafraichirGps = position.rafraichir
+  const attendGps = mode === 'monument' && (moteurXr || moteur) && poseSpectacle !== 'gps' && !devantChoisi.current && phase !== 'fin'
+  useEffect(() => {
+    if (!attendGps) return
+    rafraichirGps()
+    const id = window.setInterval(rafraichirGps, INTERVALLE_GPS_FRAIS_MS)
+    return () => window.clearInterval(id)
+  }, [attendGps, rafraichirGps])
 
   const relancer = useCallback(() => {
     // Spectacle posé à ses coordonnées : il repart du début à sa place. Posé devant le visiteur : replacé
@@ -516,31 +539,6 @@ export function VueRA({
     () => (affiche?.image ? geometrieAffiche(affiche.format, affiche.image.largeur, affiche.image.hauteur) : undefined),
     [affiche?.format, affiche?.image],
   )
-
-  // iPhone / iPad (Safari, sans WebXR AR) : AR Quick Look, la réalité augmentée d'iOS. Le USDZ est créé
-  // dans le téléphone à partir du GLB dès l'ouverture de la vue, pour que le bouton l'ouvre aussitôt.
-  // Sur Android, quickLookDisponible() est faux : rien n'est affiché ni téléchargé (WebXR, 8th Wall).
-  const quickLook = quickLookDisponible() && !!animation.modeleUrl
-  const tailleQuickLookM =
-    mode === 'monument'
-      ? tailleSpectacleM
-      : (animation.reglageAffiche?.taille ?? REGLAGE_AFFICHE_RA_DEFAUT.taille) * (geometrieImprimee ?? geometrieAffiche('A3')).hauteurCible
-  const [usdz, setUsdz] = useState<Blob | 'erreur' | null>(null)
-  useEffect(() => {
-    if (!quickLook) return
-    let actif = true
-    setUsdz(null)
-    preparerUsdz(animation, tailleQuickLookM).then(
-      (fichier) => actif && setUsdz(fichier),
-      (erreur: unknown) => {
-        console.warn('Quick Look : conversion du modèle impossible', erreur)
-        if (actif) setUsdz('erreur')
-      },
-    )
-    return () => {
-      actif = false
-    }
-  }, [quickLook, animation, tailleQuickLookM])
 
   // ---------------------------------------------------------------- rendu
 
@@ -643,7 +641,7 @@ export function VueRA({
         'gps lissé': position.coords ? `${position.coords.latitude.toFixed(6)}, ${position.coords.longitude.toFixed(6)} ±${position.precisionM?.toFixed(1) ?? '?'} m` : `? (${position.etat})`,
         // Point de l'animation (atelier spectacle) et distance du visiteur à ce point, d'après le GPS lissé.
         animation: `${placement.latitude.toFixed(6)}, ${placement.longitude.toFixed(6)}${animation.placement ? '' : ' (point du lieu)'} · ${position.coords ? `à ${distanceM(position.coords, placement).toFixed(0)} m, cap ${capVers(position.coords, placement).toFixed(0)}°` : '?'}`,
-        placement: poseSpectacle === null ? 'pas encore posé' : { gps: 'à ses coordonnées (GPS + boussole)', devant: 'devant le visiteur' }[poseSpectacle],
+        placement: poseSpectacle === null ? 'pas encore posé' : { gps: 'à ses coordonnées (GPS + boussole)', 'attente-gps': 'devant le visiteur, en attente du GPS / de la boussole', devant: 'devant le visiteur' }[poseSpectacle],
         // Seule condition d'apparition du spectacle : être dans la zone (rayon du lieu + marge GPS).
         zone: `${dansZone ? 'DANS LA ZONE' : 'hors zone'}${dansLaZone ? '' : surPlace ? ' (sur place, déclaré)' : zoneAtteinte ? ' (acquise)' : ''} · ${distance === null ? '?' : `${distance.toFixed(0)} m`} du lieu, rayon ${lieu.rayonM} m + marge ${marge.toFixed(0)} m`,
         lancement: animation.declencheur === 'MANUEL' ? 'au geste du visiteur' : 'automatique dans la zone',
@@ -664,23 +662,6 @@ export function VueRA({
 
   const puces = (
     <div className="puces-ra">
-      {quickLook && (
-        <span className="puce-quicklook">
-          {usdz === 'erreur' ? (
-            t('ra.quickLookErreur')
-          ) : (
-            <>
-              <button type="button" disabled={!usdz} aria-busy={!usdz} aria-describedby="note-quicklook" onClick={() => usdz && ouvrirQuickLook(usdz, animation.titre)}>
-                <Icone nom="cube" taille={14} /> {usdz ? t('ra.quickLook') : t('ra.quickLookPreparation')}
-              </button>
-              {/* Quick Look pose le modèle sur le sol devant le visiteur : ni à sa place de l'atelier, ni sur l'affiche. */}
-              <small id="note-quicklook" className="note-quicklook">
-                {mode === 'monument' ? t('ra.quickLookNoteSpectacle') : t('ra.quickLookNoteAffiche')}
-              </small>
-            </>
-          )}
-        </span>
-      )}
       {mode === 'monument' && enAnimation && nomPartenaire && (
         <span className="puce-partenaire">
           <Icone nom="utilisateurs" taille={12} /> {t('ra.spectaclePartenaire', { nom: nomPartenaire })}
@@ -718,7 +699,13 @@ export function VueRA({
       {mode === 'monument' && moteur && enAnimation && poseSpectacle === 'gps' && direction && (
         <span className="alerte alerte-moteur">
           <Icone nom="cube" taille={12} /> {t('ra.horsImage')}
-          <button type="button" onClick={poserDevantVisiteur}>
+          <button
+            type="button"
+            onClick={() => {
+              devantChoisi.current = true
+              poserDevantVisiteur()
+            }}
+          >
             {t('ra.voirDevant')}
           </button>
         </span>
