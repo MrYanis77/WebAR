@@ -4,7 +4,10 @@ export const DOMAINE_APPLICATION = 'https://experiences.montbeliard.fr'
 export const VERSION_CHARTE = '1.0'
 
 export const RAYON_PAR_DEFAUT_M = 50
-/** Sans reconnaissance dans ce délai, un conseil s'affiche (section 4.2). */
+/**
+ * Sans reconnaissance dans ce délai, l'animation de l'affiche est posée devant le visiteur (le QR code
+ * scanné suffit) ; elle se cale sur l'affiche si celle-ci est reconnue ensuite (section 4.2).
+ */
 export const DELAI_AFFICHE_NON_RECONNUE_S = 8
 /**
  * Placement par défaut d'une animation de lieu : hauteur du socle et taille, en mètres. Le spectacle

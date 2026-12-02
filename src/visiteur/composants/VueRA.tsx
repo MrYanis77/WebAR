@@ -358,8 +358,14 @@ export function VueRA({
       const id = window.setTimeout(() => (lancementAuto && faireApparaitre()) || setPhase('echec'), lancementAuto ? DELAI_APPARITION_MS : 600)
       return () => window.clearTimeout(id)
     }
-    // Affiche non reconnue dans le délai : conseils et solutions de repli (la recherche continue).
-    const id = window.setTimeout(() => setPhase('echec'), DELAI_AFFICHE_NON_RECONNUE_S * 1000)
+    // Affiche non reconnue dans le délai (affiche vue en partie, projetée, abîmée, à contre-jour…) : le QR
+    // code scanné prouve que le visiteur est devant elle, l'animation est donc posée devant lui sans
+    // qu'il ait à chercher un bouton. Le moteur continue de chercher l'affiche : s'il la reconnaît
+    // ensuite, l'animation vient se caler dessus. Caméra pas encore prête : conseils et bouton de repli.
+    const id = window.setTimeout(
+      () => setPhase(commandes.current?.poserDevant() ? 'detecte' : 'echec'),
+      DELAI_AFFICHE_NON_RECONNUE_S * 1000,
+    )
     return () => window.clearTimeout(id)
   }, [phase, cycle, moteur, cameraPrete, mode, cibles.length, exigeZone, lancementAuto, faireApparaitre])
 
