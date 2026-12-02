@@ -1885,3 +1885,10 @@ a.probleme-affiche:hover { border-color: var(--amber); background: #f0dfb8; }
 
 /* Studio d’assemblage : import d’un nouveau fichier GLB, sous le choix d’un modèle existant. */
 .import-glb-studio { margin-top: 8px; }
+
+/* Règles à respecter pour créer une affiche (étape 1 de l'éditeur). */
+.regles-affiche { background: var(--sand-2); border-color: transparent; }
+.regles-affiche > h3 { display: flex; align-items: center; gap: 8px; }
+.regles-affiche > h3 svg { color: var(--wine); }
+.regles-affiche ul { display: grid; gap: 7px; margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; }
+.regles-affiche li.regle-zone { color: var(--wine); }

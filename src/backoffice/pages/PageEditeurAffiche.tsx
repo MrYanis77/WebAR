@@ -770,6 +770,43 @@ function Editeur({ id }: { id?: string }) {
                     {tente && erreurZone && <span className="message-erreur">Choisissez l’emplacement où l’affiche sera collée.</span>}
                   </div>
                 )}
+                {/* Règles à respecter, visibles avant l'import (retours du 02/12 : « je ne vois pas les règles »).
+                    Ce sont celles que l'application vérifie, avec leurs vraies valeurs. */}
+                <section className="bloc-etape regles-affiche" aria-labelledby="titre-regles-affiche">
+                  <h3 id="titre-regles-affiche">
+                    <Icone nom="bouclier" taille={16} /> Règles à respecter
+                  </h3>
+                  <ul>
+                    <li>
+                      <strong>Fichier</strong> : image PNG, JPEG ou WebP (pas de PDF), {formaterPoids(TAILLE_MAX_OCTETS)} maximum.
+                    </li>
+                    <li>
+                      <strong>Taille</strong> : 600 px minimum sur le petit côté. Pour une impression nette en {a.format ?? 'A3'}, au moins{' '}
+                      {Math.ceil((150 * largeurMm) / 25.4).toLocaleString('fr-FR')} px de large (150 dpi).
+                    </li>
+                    <li>
+                      <strong>Proportions</strong> : celles du format {a.format ?? 'A3'} ({formatL} × {formatH} mm), en portrait ou en paysage. Sinon, vous recadrez l’image à l’import.
+                    </li>
+                    <li>
+                      <strong>Reconnaissance par le téléphone</strong> : une image détaillée et contrastée (photo, illustration). Évitez les grands aplats d’une seule couleur, une affiche faite seulement de texte et les images floues ou agrandies. Imprimez sur papier mat (pas de reflets).
+                    </li>
+                    <li>
+                      <strong>QR code</strong> : ajouté par l’application à l’étape 4, au moins {QR_MIN_CM} cm une fois imprimé. Laissez-lui une zone peu chargée.
+                    </li>
+                    <li>
+                      <strong>Contenu</strong> : aucun lien internet, droits sur les images, sons et modèles 3D, aucun contenu interdit par la{' '}
+                      <Link to="/backoffice/charte" className="lien-panneau">
+                        charte d’utilisation
+                      </Link>
+                      .
+                    </li>
+                    {zone?.regles && (
+                      <li className="regle-zone">
+                        <strong>Emplacement « {zone.nom} »</strong> : {zone.regles}
+                      </li>
+                    )}
+                  </ul>
+                </section>
                 <div
                   className={`depot-affiche ${survol ? 'survol' : ''} ${tente && !a.image ? 'erreur' : ''}`}
                   onDragOver={(e) => {
